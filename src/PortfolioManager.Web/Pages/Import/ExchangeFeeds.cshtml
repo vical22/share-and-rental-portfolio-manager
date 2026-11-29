@@ -1,0 +1,256 @@
+@page
+@model PortfolioManager.Web.Pages.Import.ExchangeFeedsModel
+@using PortfolioManager.Core.Crypto.Feeds
+@{
+    ViewData["Title"] = "Crypto exchange feeds";
+    var preview = Model.Preview;
+}
+@* COU: crypto exchange API feeds *@
+
+<div class="d-flex justify-content-between flex-wrap align-items-center pb-2 mb-3 border-bottom">
+    <h1 class="h2 mb-0">Crypto exchange feeds (API)</h1>
+    <a asp-page="/Import/Crypto" class="btn btn-sm btn-outline-secondary">Import a CSV file instead</a>
+</div>
+
+@if (Model.Portfolio is null)
+{
+    <div class="alert alert-info">You don't have access to any portfolios yet.</div>
+    return;
+}
+@if (Model.LoadError is not null)
+{
+    <div class="alert alert-warning">@Model.LoadError</div>
+    return;
+}
+@if (TempData["Message"] is string message)
+{
+    <div class="alert alert-success py-2">@message</div>
+}
+<div asp-validation-summary="All" class="alert alert-danger py-2" role="alert"></div>
+
+@if (preview is null)
+{
+    <p>
+        Fetch <strong>@Model.Portfolio.Name</strong>'s transactions straight from an exchange with a <strong>read-only</strong> API key.
+        You see the same preview as for a CSV file before anything is saved. Buys and sells become trades, coin-for-coin trades and converts
+        become swaps, and staking, interest and airdrops become rewards. Deposits, withdrawals and transfers between your own wallets are left out.
+        A transaction imported once is never imported again, so fetching an overlapping period is safe.
+    </p>
+    <p class="small text-muted">
+        Keys are encrypted before they're stored and are never shown again. Use read-only keys only: a key that can trade or withdraw
+        could lose the coins if the server were ever broken into.
+    </p>
+
+    @foreach (var feed in Model.Feeds)
+    {
+        Model.Connections.TryGetValue(feed.Id, out var c);
+        <div class="card shadow-sm mb-3">
+            <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+                <strong>@feed.Name</strong>
+                @if (c is not null)
+                {
+                    <span class="badge text-bg-success">Key saved @c.KeyHint</span>
+                    @if (c.FetchedToUtc is { } to)
+                    {
+                        <span class="small text-muted">Imported up to @FeedCsv.Local(to).ToString("d MMM yyyy h:mm tt")</span>
+                    }
+                }
+                else
+                {
+                    <span class="badge text-bg-secondary">No key</span>
+                }
+            </div>
+            <div class="card-body">
+                @if (c?.LastResult is { } last)
+                {
+                    <p class="small mb-2">Last time@(c.LastCheckedUtc is { } lc ? $" ({FeedCsv.Local(lc):d MMM yyyy h:mm tt})" : ""): @last</p>
+                }
+                @if (c is not null)
+                {
+                    <form method="post" asp-page-handler="Fetch" class="row g-2 align-items-end mb-3"
+                          onsubmit="var b=this.querySelector('button');b.disabled=true;b.innerText='Fetching… (can take a few minutes)';">
+                        <input type="hidden" name="Exchange" value="@feed.Id" />
+                        <div class="col-sm-4 col-md-3">
+                            <label class="form-label small mb-1" for="from-@feed.Id">Fetch from</label>
+                            <input id="from-@feed.Id" name="From" type="date" class="form-control" required
+                                   value="@(Model.SuggestedFrom(feed.Id)?.ToString("yyyy-MM-dd"))" max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                        </div>
+                        <div class="col-auto">
+                            <button type="submit" class="btn btn-primary">Fetch and preview</button>
+                        </div>
+                    </form>
+                    @if (feed.UsesExtraCoins)
+                    {
+                        <form method="post" asp-page-handler="SaveCoins" class="row g-2 align-items-end mb-3">
+                            <input type="hidden" name="Exchange" value="@feed.Id" />
+                            <div class="col-md-6">
+                                <label class="form-label small mb-1" for="coins-@feed.Id">Coins no longer held (traded, then sold in full)</label>
+                                <input id="coins-@feed.Id" name="ExtraCoins" class="form-control" value="@c.ExtraCoins" placeholder="e.g. SOL, ADA, DOGE" />
+                            </div>
+                            <div class="col-auto"><button type="submit" class="btn btn-outline-secondary">Save coins</button></div>
+                        </form>
+                    }
+                }
+                <details class="small" @(c is null ? "open" : "")>
+                    <summary>@(c is null ? "Add a read-only key" : "Replace or remove the key")</summary>
+                    <p class="mt-2 mb-2">@feed.KeyHelp</p>
+                    <p class="text-muted mb-2">@feed.Limits</p>
+                    <form method="post" asp-page-handler="SaveKey" class="row g-2" autocomplete="off">
+                        <input type="hidden" name="Exchange" value="@feed.Id" />
+                        <div class="col-md-6">
+                            <label class="form-label mb-1" for="key-@feed.Id">@feed.KeyLabel</label>
+                            <input id="key-@feed.Id" name="Key" type="password" autocomplete="off" class="form-control" required />
+                        </div>
+                        @if (feed.Id != "swyftx")
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label mb-1" for="secret-@feed.Id">@feed.SecretLabel</label>
+                                @if (feed.SecretIsMultiline)
+                                {
+                                    <textarea id="secret-@feed.Id" name="Secret" rows="4" autocomplete="off" spellcheck="false" class="form-control font-monospace small" required></textarea>
+                                }
+                                else
+                                {
+                                    <input id="secret-@feed.Id" name="Secret" type="password" autocomplete="off" class="form-control" required />
+                                }
+                            </div>
+                        }
+                        <div class="col-12 d-flex gap-2">
+                            <button type="submit" class="btn btn-outline-primary">Save key</button>
+                        </div>
+                    </form>
+                    @if (c is not null)
+                    {
+                        <form method="post" asp-page-handler="Remove" class="mt-2" onsubmit="return confirm('Remove the @feed.Name key?');">
+                            <input type="hidden" name="Exchange" value="@feed.Id" />
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Remove key</button>
+                        </form>
+                        <form method="post" asp-page-handler="Forget" class="mt-2"
+                              onsubmit="return confirm('Forget what was imported from @feed.Name? Only do this after deleting those transactions, to import them again.');">
+                            <input type="hidden" name="Exchange" value="@feed.Id" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">Start over (forget what was imported)</button>
+                        </form>
+                    }
+                </details>
+            </div>
+        </div>
+    }
+    return;
+}
+
+@if (preview.FileError is not null)
+{
+    <div class="alert alert-danger">@preview.FileError</div>
+    <a asp-page="/Import/ExchangeFeeds" class="btn btn-outline-secondary">Back</a>
+    return;
+}
+
+@{
+    var warnings = preview.Lines.Count(l => l.Warnings.Count > 0);
+}
+<div class="card shadow-sm mb-3">
+    <div class="card-body d-flex flex-wrap gap-3 align-items-center">
+        <div>
+            From <strong>@Model.PreviewFeed?.Name</strong>:
+            <strong>@preview.ValidCount</strong> ready,
+            <strong class="@(preview.ErrorCount > 0 ? "text-danger" : "")">@preview.ErrorCount</strong> with errors
+            @if (warnings > 0)
+            {
+                <span>, <strong class="text-warning-emphasis">@warnings</strong> with warnings</span>
+            }
+            @if (Model.AlreadyImported > 0)
+            {
+                <span>; @Model.AlreadyImported already imported earlier (not shown)</span>
+            }
+        </div>
+        @if (preview.ValidCount > 0)
+        {
+            <form method="post" asp-page-handler="Import" class="ms-auto d-flex flex-wrap gap-3 align-items-center"
+                  data-confirm="Import @preview.ValidCount transactions into @Model.Portfolio.Name?" onsubmit="return confirm(this.dataset.confirm);">
+                <input type="hidden" asp-for="Data" />
+                <input type="hidden" asp-for="Exchange" />
+                <input type="hidden" asp-for="PreviewPortfolioId" />
+                <input type="hidden" asp-for="FetchedToUtc" />
+                <div class="form-check mb-0">
+                    <input asp-for="WithCash" class="form-check-input" />
+                    <label asp-for="WithCash" class="form-check-label small">Also record buys and sells in the bank account</label>
+                </div>
+                <button type="submit" class="btn btn-success">Import @preview.ValidCount</button>
+            </form>
+        }
+        <a asp-page="/Import/ExchangeFeeds" class="btn btn-outline-secondary">Cancel</a>
+    </div>
+    @if (preview.ErrorCount > 0)
+    {
+        <div class="card-body pt-0 small text-danger">
+            Lines with errors aren't imported. Add them by hand (Transactions > Record a crypto swap, Income > Add a crypto reward), or fetch again later:
+            they stay un-imported, so the next fetch brings them back.
+        </div>
+    }
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+                <tr><th>Date</th><th>What it records</th><th>Notes</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var line in preview.Lines)
+                {
+                    var css = line.Skipped is not null ? "text-muted" : line.IsValid ? (line.Warnings.Count > 0 ? "table-warning" : "") : "table-danger";
+                    var fields = PortfolioManager.Core.Imports.CsvImport.Split(line.Text);
+                    <tr class="@css">
+                        @if (line.Row is { } r)
+                        {
+                            <td class="text-nowrap">@r.Date.ToString("d MMM yyyy")</td>
+                            <td>@r.Description</td>
+                        }
+                        else
+                        {
+                            <td class="text-nowrap">@(fields.Count > 0 ? fields[0] : "")</td>
+                            <td class="font-monospace small text-break">@line.Text</td>
+                        }
+                        <td class="small">
+                            <div class="text-muted">@(fields.Count > 0 ? fields[^1] : "")</div>
+                            @if (line.Skipped is not null)
+                            {
+                                <div>Left out: @line.Skipped</div>
+                            }
+                            @foreach (var e in line.Errors)
+                            {
+                                <div class="text-danger">@e</div>
+                            }
+                            @foreach (var w in line.Warnings)
+                            {
+                                <div class="text-warning-emphasis">@w</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (Model.LeftOut.Count > 0)
+{
+    <div class="card shadow-sm mb-3">
+        <div class="card-header"><strong>@Model.LeftOut.Count</strong> not imported from @Model.PreviewFeed?.Name</div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 small">
+                <tbody>
+                    @foreach (var l in Model.LeftOut)
+                    {
+                        <tr>
+                            <td class="text-nowrap">@(l.TimeUtc is { } t ? FeedCsv.Local(t).ToString("d MMM yyyy") : "")</td>
+                            <td class="text-break">@l.What</td>
+                            <td>@l.Why</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+@foreach (var n in Model.FeedNotes)
+{
+    <p class="small text-muted mb-1">@n</p>
+}

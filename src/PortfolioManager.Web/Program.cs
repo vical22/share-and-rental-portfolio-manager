@@ -88,6 +88,7 @@ builder.Services.AddHttpClient<NavexaApiClient>(client =>
 });
 builder.Services.AddSingleton<INavexaKeyProtector, NavexaKeyProtector>();
 builder.Services.AddScoped<NavexaSyncService>();
+builder.Services.AddCouExchangeFeeds(); // COU: crypto exchange API feeds
 builder.Services.AddHostedService<NavexaSyncScheduler>();
 builder.Services.AddScoped<AlertService>();
 builder.Services.AddHostedService<AlertScheduler>();

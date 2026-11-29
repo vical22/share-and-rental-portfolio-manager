@@ -128,7 +128,7 @@ public static partial class CryptoExchangeCsv
         return "headers";
     }
 
-    public static CryptoPreview Parse(string format, string text, DateTime today, string portfolioCurrency = "AUD")
+    public static CryptoPreview Parse(string format, string text, DateTime today, string portfolioCurrency = "AUD", string? sourceName = null) // COU: sourceName
     {
         var currency = portfolioCurrency.Trim().ToUpperInvariant();
         var all = CsvImport.Lines(text).ToList();
@@ -151,7 +151,7 @@ public static partial class CryptoExchangeCsv
         var id = (format ?? Auto).Trim().ToLowerInvariant();
         if (id == Auto || Find(id) is null)
             id = Detect(header);
-        var source = Find(id)!.Name;
+        var source = sourceName ?? Find(id)!.Name; // COU
 
         var lines = new List<CryptoLine>();
         foreach (var (number, line) in all.Skip(start))
