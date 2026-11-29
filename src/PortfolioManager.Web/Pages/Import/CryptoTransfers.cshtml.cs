@@ -25,9 +25,9 @@ public class CryptoTransfersModel(
     BinanceUsdPrices usdPrices,
     ILogger<CryptoTransfersModel> logger) : PageModel
 {
-    [BindProperty] public string Key { get; set; } = "";
+    [BindProperty] public string? Key { get; set; }
     [BindProperty] public string? MatchKey { get; set; }
-    [BindProperty] public string Status { get; set; } = "";
+    [BindProperty] public string? Status { get; set; }
     [BindProperty] public string? Note { get; set; }
     [BindProperty] public decimal? Proceeds { get; set; }
 

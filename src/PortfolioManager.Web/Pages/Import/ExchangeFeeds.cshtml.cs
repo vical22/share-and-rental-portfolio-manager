@@ -38,7 +38,7 @@ public class ExchangeFeedsModel(
     [BindProperty] public string? WalletNetwork { get; set; }
     [BindProperty] public string? WalletAddresses { get; set; }
 
-    [BindProperty] public string Exchange { get; set; } = "";
+    [BindProperty] public string? Exchange { get; set; }
     [BindProperty] public string? Key { get; set; }
     [BindProperty] public string? Secret { get; set; }
     [BindProperty] public string? ExtraCoins { get; set; }
