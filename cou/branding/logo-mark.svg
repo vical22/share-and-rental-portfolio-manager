@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 136">
+  <title>COU Business Advisors</title>
+  <defs>
+    <!-- area above the growth arrow -->
+    <clipPath id="above">
+      <path d="M-5,-5 H150 V30 L124,46 C70,92 40,100 8,112 L-5,118 Z"/>
+    </clipPath>
+  </defs>
+  <circle cx="72" cy="68" r="67" fill="#58595B"/>
+  <circle cx="76" cy="66" r="50" fill="#A7A9AC"/>
+  <g clip-path="url(#above)">
+    <circle cx="70" cy="64" r="42" fill="#1B75BC"/>
+    <g fill="#fff">
+      <rect x="34" y="66" width="10" height="40"/>
+      <rect x="50" y="57" width="11" height="45"/>
+      <rect x="68" y="45" width="11" height="50"/>
+    </g>
+  </g>
+  <!-- growth arrow: dark outline under a white line -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M8,112 C40,100 70,92 124,46" stroke="#58595B" stroke-width="10"/>
+    <path d="M8,112 C40,100 70,92 124,46" stroke="#fff" stroke-width="5"/>
+  </g>
+  <path d="M138,33 L114,37 L131,56 Z" fill="#fff" stroke="#58595B" stroke-width="2" stroke-linejoin="round"/>
+</svg>

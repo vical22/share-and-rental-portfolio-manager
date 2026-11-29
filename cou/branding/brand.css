@@ -1,0 +1,49 @@
+/* ==== COU Business Advisors branding (cou/branding/brand.css) ====
+   Added to the end of the app's css/site.css when the web container starts (docker-compose.cou.yml),
+   so the original stylesheet is never edited. Palette from the COU logo and couadvisory.com.au:
+   COU blue #1B75BC, charcoal #58595B, grey #A7A9AC, link blue #1a5fb4. */
+:root {
+  --cou-blue: #1B75BC;
+  --cou-blue-dark: #155d96;
+  --cou-charcoal: #3f4042;
+  --bs-primary: #1B75BC;
+  --bs-primary-rgb: 27, 117, 188;
+  --bs-link-color: #1a5fb4;
+  --bs-link-color-rgb: 26, 95, 180;
+  --bs-link-hover-color: #155d96;
+  --bs-link-hover-color-rgb: 21, 93, 150;
+}
+
+/* Menu bar: charcoal with a COU-blue underline, instead of Bootstrap's near-black */
+.navbar.pm-topbar.bg-dark {
+  background-color: var(--cou-charcoal) !important;
+  border-bottom: 3px solid var(--cou-blue);
+}
+[data-bs-theme="dark"] .navbar.pm-topbar.bg-dark { background-color: #2a2b2d !important; }
+.navbar.pm-topbar .navbar-brand { font-weight: 600; letter-spacing: .01em; }
+
+/* Main buttons and highlights in COU blue */
+.btn-primary {
+  --bs-btn-bg: var(--cou-blue);
+  --bs-btn-border-color: var(--cou-blue);
+  --bs-btn-hover-bg: var(--cou-blue-dark);
+  --bs-btn-hover-border-color: var(--cou-blue-dark);
+  --bs-btn-active-bg: var(--cou-blue-dark);
+  --bs-btn-active-border-color: var(--cou-blue-dark);
+  --bs-btn-disabled-bg: var(--cou-blue);
+  --bs-btn-disabled-border-color: var(--cou-blue);
+}
+.btn-outline-primary {
+  --bs-btn-color: var(--cou-blue);
+  --bs-btn-border-color: var(--cou-blue);
+  --bs-btn-hover-bg: var(--cou-blue);
+  --bs-btn-hover-border-color: var(--cou-blue);
+  --bs-btn-active-bg: var(--cou-blue-dark);
+  --bs-btn-active-border-color: var(--cou-blue-dark);
+}
+.bg-primary { background-color: var(--cou-blue) !important; }
+.text-primary { color: var(--cou-blue) !important; }
+.form-control:focus, .form-select:focus { border-color: #8dbbe0; box-shadow: 0 0 0 .25rem rgba(27, 117, 188, .25); }
+.form-check-input:checked { background-color: var(--cou-blue); border-color: var(--cou-blue); }
+.nav-pills .nav-link.active, .page-item.active .page-link { background-color: var(--cou-blue); border-color: var(--cou-blue); }
+/* ==== end COU branding ==== */

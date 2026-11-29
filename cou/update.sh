@@ -40,6 +40,10 @@ grep -rqi 'PROCEDURE \[dbo\]\.\[uspUploadSharePrice\]' Database/CreateDatabase.s
 if grep -rli 'uspUploadSharePrice' Database/Migrations/ >/dev/null 2>&1; then
   problems="$problems\n - a migration changes uspUploadSharePrice: check its parameters still match rba_fx.py"
 fi
+[ "$(sha256sum Dockerfile | cut -c1-16)" = "$(grep -oE 'sha256 prefix [0-9a-f]{16}' cou/Dockerfile | cut -d' ' -f3)" ] \
+  || problems="$problems\n - the original Dockerfile changed: bring cou/Dockerfile in line with it, then update its sha256 prefix line"
+grep -q 'pm-topbar' src/PortfolioManager.Web/Pages/Shared/_MainMenu.cshtml \
+  || echo "note: the menu bar no longer has class pm-topbar, so cou/branding/brand.css may need its menu bar rule updated"
 docker compose config --services | grep -qx db  || problems="$problems\n - the database service is no longer called 'db'"
 docker compose config --services | grep -qx web || problems="$problems\n - the website service is no longer called 'web'"
 if [ -n "$problems" ]; then

@@ -12,8 +12,13 @@ services:
     restart: unless-stopped
 
   web:
+    # COU build: the original build steps plus COU branding (logo, icons, colours from cou/branding) - see cou/Dockerfile.
+    build:
+      context: .
+      dockerfile: cou/Dockerfile
     environment:
       Site__Name: "COU Portfolio Manager"
+      Site__LogoUrl: "/cou/logo-mark.svg"
       Site__BaseUrl: "https://cou-server.tail4a71a1.ts.net"
       TZ: Australia/Sydney
     volumes:
