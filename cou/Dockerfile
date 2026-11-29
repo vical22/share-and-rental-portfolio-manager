@@ -7,7 +7,11 @@ WORKDIR /source
 COPY PortfolioManager.slnx ./
 COPY src/ src/
 COPY cou/branding/ /cou-branding/
+COPY cou/dropzone/ /cou-dropzone/
 RUN set -e; W=src/PortfolioManager.Web/wwwroot; \
+    test -f $W/js/menu.js; \
+    cat /cou-dropzone/dropzone.js >> $W/js/menu.js; \
+    cat /cou-dropzone/dropzone.css >> $W/css/site.css; \
     mkdir -p $W/cou; \
     cp /cou-branding/logo-mark.svg $W/cou/logo-mark.svg; \
     cp /cou-branding/favicon.ico $W/favicon.ico; \

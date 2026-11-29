@@ -1,0 +1,29 @@
+
+/* COU drag-and-drop file box (cou/dropzone/dropzone.js) */
+.cou-drop {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 5.5rem;
+    padding: .75rem 1rem;
+    border: 2px dashed var(--bs-border-color);
+    border-radius: var(--bs-border-radius-lg, .5rem);
+    background: var(--bs-tertiary-bg);
+    color: var(--bs-secondary-color);
+    text-align: center;
+    transition: border-color .15s, background-color .15s;
+}
+.cou-drop:hover, .cou-drop:focus-within { border-color: var(--bs-primary); }
+.cou-drop-over { border-color: var(--bs-primary); background: rgba(var(--bs-primary-rgb), .08); color: var(--bs-body-color); }
+.cou-drop-has { border-style: solid; border-color: var(--bs-success); color: var(--bs-body-color); font-weight: 500; }
+.cou-drop-bad { border-color: var(--bs-danger); color: var(--bs-danger); }
+.cou-drop-text { pointer-events: none; word-break: break-word; }
+.cou-drop > input[type=file] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}

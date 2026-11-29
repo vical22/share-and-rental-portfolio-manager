@@ -13,7 +13,8 @@ update can clash.
 | `docker-compose.cou.yml` | COU settings layered on the original `docker-compose.yml`: site name and address, SQL Server **Express**, data on the encrypted volume. `.env` (not in git) holds the database password and sets `COMPOSE_FILE` so plain `docker compose` uses both files |
 | `cou/rba-fx/` | Loads the RBA's free daily exchange rates (table F11.1) as FOREX prices, so a foreign trade with no rate gets its date's RBA rate. `python3 -m unittest cou/rba-fx/test_rba_fx.py` runs its tests |
 | `cou/branding/` | COU logo mark (menu bar), favicon and phone icons, and `brand.css` (charcoal menu bar with COU-blue underline, COU-blue buttons). Icons are made from the website's `logo-mark.svg` |
-| `cou/Dockerfile` | The original `Dockerfile`'s steps plus copying `cou/branding` into `wwwroot` *before* publishing (.NET serves static files from a list made at publish time). Records the original Dockerfile's sha256 prefix; `update.sh` stops if the original changes |
+| `cou/dropzone/` | Turns every full-size file field (trade, price, crypto and bank imports, backups, etc.) into a drag-and-drop box; the original file input stays inside it, so forms post as before. Small file fields in tables are left alone |
+| `cou/Dockerfile` | The original `Dockerfile`'s steps plus copying `cou/branding` into `wwwroot` and appending `cou/dropzone` to `js/menu.js` and `css/site.css` *before* publishing (.NET serves static files from a list made at publish time). Records the original Dockerfile's sha256 prefix; `update.sh` stops if the original changes |
 | `cou/update.sh` | Updates to the original's latest version safely (below) |
 
 Original files edited by COU: **none**.
