@@ -76,7 +76,7 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
                 {
                     // New coins handed out for old ones (a migration or rebrand): not income, and the old coins' cost carries over
                     leftOut.Add(new(x.Time("divTime"), $"{x.Str("enInfo")}: {x.Str("amount")} {x.Str("asset")}",
-                        "A token swap or migration isn't income. Record it on Transactions > Record a crypto swap, from the old coin to these, at the old coins' cost."));
+                        "A token swap or migration isn't income. If it's the same coin moved to another blockchain (as SOLO was in Feb 2025), there's nothing to record: the coins keep their original cost and date. If a different coin replaced an old one, record it on Transactions > Record a crypto swap."));
                     continue;
                 }
                 AddReward(x, RewardName(x.Str("enInfo")), "amount", "divTime", "div", rows, x.Str("tranId", "id"), x.Str("enInfo"));
