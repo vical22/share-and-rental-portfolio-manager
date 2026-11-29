@@ -72,7 +72,7 @@ try
         if (config["from"] is { Length: > 0 } && from < announcementsFrom)
             announcementsFrom = from;
         var announcements = await new AnnouncementUpdateService(
-            new AnnouncementStore(new SqlConnectionFactory(connectionString)),
+            new HeldSinceAnnouncementStore(new AnnouncementStore(new SqlConnectionFactory(connectionString)), new SqlConnectionFactory(connectionString), announcementsFrom), // COU: also stocks sold since then
             new EodhdPriceProvider(http, eodhd)).RunAsync(announcementsFrom, message => logger.LogInformation("{Message}", message));
         announcementsFailed = announcements.HasErrors;
     }
