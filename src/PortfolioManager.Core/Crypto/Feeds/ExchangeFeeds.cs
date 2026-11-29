@@ -30,7 +30,12 @@ public sealed record FeedRow(
     decimal? Value = null,
     string? ValueCurrency = null,
     string RewardType = "Staking reward",
-    string? Note = null);
+    string? Note = null,
+    IReadOnlyList<string>? Members = null)
+{
+    /// <summary>The exchange references this row stands for: its own, or each reward added into it.</summary>
+    public IReadOnlyList<string> References => Members is { Count: > 0 } m ? m : [Reference];
+}
 
 /// <summary>A transaction the exchange reported that isn't a buy, sell, swap or reward (a deposit, a send), or couldn't be read.</summary>
 public sealed record FeedLeftOut(DateTime? TimeUtc, string What, string Why);
@@ -75,7 +80,7 @@ public delegate Task<decimal?> ToPortfolioCurrency(string currency, decimal amou
 public static class FeedCsv
 {
     public static readonly string[] Header =
-        ["Date", "Type", "Pair", "Quantity", "Price", "Total {0}", "Fee {0}", "Received amount", "Received asset", "Notes"];
+        ["Date", "Type", "Pair", "Quantity", "Price", "Total {0}", "Fee {0}", "Received amount", "Received asset", "Notes", "Feed refs"];
 
     public static readonly HashSet<string> Fiat = ["AUD", "USD", "NZD", "GBP", "EUR", "CAD", "SGD", "HKD", "JPY"];
 
@@ -98,7 +103,8 @@ public static class FeedCsv
 
     /// <summary>
     /// The rows as a CSV that <see cref="CryptoExchangeCsv.Parse"/> reads with format "headers". Line n+2 of the
-    /// file is rows[n] (line 1 is the header), and the Notes column ends with the reference.
+    /// file is rows[n] (line 1 is the header), and the last column (which the parser doesn't read) holds the
+    /// exchange references, joined by '|'.
     /// </summary>
     public static string Write(IReadOnlyList<FeedRow> rows, string currency, string exchangeName)
     {
@@ -113,15 +119,15 @@ public static class FeedCsv
                 FeedKind.Buy or FeedKind.Sell =>
                 [
                     date, r.Kind == FeedKind.Buy ? "Buy" : "Sell", $"{r.Coin}/{r.Quote}", N(r.Quantity), N(r.Price),
-                    r.Quote == currency ? N(value) : "", N(r.Fee), "", "", Note(r, exchangeName),
+                    r.Quote == currency ? N(value) : "", N(r.Fee), "", "", Note(r, exchangeName), Refs(r),
                 ],
                 FeedKind.Swap =>
                 [
-                    date, "Swap", $"{r.Coin}/{r.ToCoin}", N(r.Quantity), "", N(value), "", N(r.ToQuantity), r.ToCoin ?? "", Note(r, exchangeName),
+                    date, "Swap", $"{r.Coin}/{r.ToCoin}", N(r.Quantity), "", N(value), "", N(r.ToQuantity), r.ToCoin ?? "", Note(r, exchangeName), Refs(r),
                 ],
                 _ =>
                 [
-                    date, r.RewardType, $"{r.Coin}/{currency}", N(r.Quantity), "", N(value), "", "", "", Note(r, exchangeName),
+                    date, r.RewardType, $"{r.Coin}/{currency}", N(r.Quantity), "", N(value), "", "", "", Note(r, exchangeName), Refs(r),
                 ],
             };
             sb.Append(string.Join(",", fields.Select(Quote))).Append('\n');
@@ -129,17 +135,77 @@ public static class FeedCsv
         return sb.ToString();
     }
 
-    /// <summary>The reference at the end of a line's note ("Binance API, ref BTCUSDT-123" is BTCUSDT-123).</summary>
-    public static string ReferenceOf(string note)
-    {
-        var i = note.LastIndexOf("ref ", StringComparison.Ordinal);
-        return i >= 0 ? note[(i + 4)..].Trim() : note.Trim();
-    }
+    /// <summary>The exchange references in a line's last column.</summary>
+    public static IReadOnlyList<string> ReferencesOf(string refs) =>
+        refs.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string Refs(FeedRow r) => string.Join("|", r.References);
 
     private static string Note(FeedRow r, string exchangeName) =>
-        (r.Note is { Length: > 0 } n ? $"{exchangeName} API, {n}, ref " : $"{exchangeName} API, ref ") + r.Reference;
+        r.Note is { Length: > 0 } n ? $"{exchangeName} API, {n}" : $"{exchangeName} API, ref {r.Reference}";
 
-    private static string N(decimal? d) => d is { } v ? v.ToString("0.##########", CultureInfo.InvariantCulture) : "";
+    /// <summary>
+    /// The site keeps values to the cent, but an exchange like Binance pays Simple Earn interest every day in
+    /// fractions of a cent. So each coin's rewards of one kind are added up per day (Sydney time); a day worth less
+    /// than half a cent is carried into the next until the total reaches it, dated the last day added. Nothing is
+    /// carried past 30 June: what's left of a financial year under half a cent rounds to nothing and is left out.
+    /// Rewards without a value aren't added up, so they still show as errors.
+    /// </summary>
+    public static FeedResult GroupRewards(FeedResult result, string currency)
+    {
+        const decimal HalfCent = 0.005m;
+        bool Valued(FeedRow r) => r.Kind == FeedKind.Reward && r.Value is not null && r.ValueCurrency == currency;
+        var rows = result.Rows.Where(r => !Valued(r)).ToList();
+        var leftOut = result.LeftOut.ToList();
+        foreach (var series in result.Rows.Where(Valued).GroupBy(r => (r.Coin, r.RewardType)))
+        {
+            var bucket = new List<FeedRow>();
+            void Flush(bool force)
+            {
+                if (bucket.Count == 0)
+                    return;
+                var value = bucket.Sum(b => b.Value!.Value);
+                if (value < HalfCent && !force)
+                    return;
+                if (value < HalfCent)
+                    leftOut.Add(new(bucket[^1].TimeUtc,
+                        $"{bucket.Count} {series.Key.RewardType.ToLowerInvariant()} payment{(bucket.Count == 1 ? "" : "s")} of {bucket.Sum(b => b.Quantity):0.##########} {series.Key.Coin} in all",
+                        $"Worth {value:0.#####} {currency} in the financial year, which rounds to nothing, so it isn't recorded."));
+                else
+                    rows.Add(Combine(bucket, value));
+                bucket.Clear();
+            }
+            foreach (var day in series.GroupBy(r => Local(r.TimeUtc).Date).OrderBy(d => d.Key))
+            {
+                if (bucket.Count > 0 && FinancialYear(Local(bucket[^1].TimeUtc)) != FinancialYear(day.Key))
+                    Flush(force: true);
+                bucket.AddRange(day.OrderBy(r => r.TimeUtc));
+                Flush(force: false);
+            }
+            Flush(force: true);
+        }
+        return result with { Rows = rows.OrderBy(r => r.TimeUtc).ToList(), LeftOut = leftOut };
+    }
+
+    private static FeedRow Combine(List<FeedRow> parts, decimal value)
+    {
+        if (parts.Count == 1)
+            return parts[0];
+        var first = Local(parts[0].TimeUtc).Date;
+        var last = Local(parts[^1].TimeUtc).Date;
+        var when = first == last ? $"on {first:d MMM yyyy}" : $"{first:d MMM yyyy} to {last:d MMM yyyy}";
+        return parts[^1] with
+        {
+            Quantity = parts.Sum(p => p.Quantity),
+            Value = value,
+            Members = parts.SelectMany(p => p.References).ToList(),
+            Note = $"{parts.Count} payments {when} added together",
+        };
+    }
+
+    private static int FinancialYear(DateTime local) => local.Month >= 7 ? local.Year + 1 : local.Year;
+
+    private static string N(decimal? d) => d is { } v ? v.ToString("0.############", CultureInfo.InvariantCulture) : "";
 
     private static string Quote(string s) =>
         s.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
@@ -171,7 +237,7 @@ public static class FeedCsv
                 usd = v;
             else if (Fiat.Contains(vc))
                 return await convert(vc, v, date) is { } converted
-                    ? r with { Value = Math.Round(converted, 2), ValueCurrency = currency }
+                    ? r with { Value = converted, ValueCurrency = currency }
                     : r with { Value = null, ValueCurrency = null };
         }
 
@@ -179,7 +245,7 @@ public static class FeedCsv
         var sides = (r.Kind == FeedKind.Swap ? new[] { (Coin: r.ToCoin ?? "", Qty: r.ToQuantity ?? 0), (Coin: r.Coin, Qty: r.Quantity) } : [(Coin: r.Coin, Qty: r.Quantity)])
             .Where(s => s.Qty > 0).ToList();
         if (sides.FirstOrDefault(s => s.Coin == currency) is { Coin.Length: > 0 } cash)
-            return r with { Value = Math.Round(cash.Qty, 2), ValueCurrency = currency };
+            return r with { Value = cash.Qty, ValueCurrency = currency };
         if (usd is null && sides.FirstOrDefault(s => s.Coin == "USD" || UsdStablecoins.Contains(s.Coin)) is { Coin.Length: > 0 } dollars)
             usd = dollars.Qty;
         foreach (var (coin, qty) in sides)
@@ -190,11 +256,10 @@ public static class FeedCsv
                 usd = p * qty;
         }
         if (usd is { } u && await convert("USD", u, date) is { } aud)
-            return r with { Value = Math.Round(aud, 2), ValueCurrency = currency, Note = AddNote(r.Note, $"valued at US${u:0.00}") };
+            return r with { Value = aud, ValueCurrency = currency };
         return r with { Value = null, ValueCurrency = null };
     }
 
-    private static string AddNote(string? note, string add) => note is { Length: > 0 } ? $"{note}; {add}" : add;
 }
 
 /// <summary>Helpers for reading exchanges' JSON, which writes numbers as strings as often as not.</summary>

@@ -206,10 +206,10 @@
                         else
                         {
                             <td class="text-nowrap">@(fields.Count > 0 ? fields[0] : "")</td>
-                            <td class="font-monospace small text-break">@line.Text</td>
+                            <td class="font-monospace small text-break">@string.Join(",", fields.Take(9))</td>
                         }
                         <td class="small">
-                            <div class="text-muted">@(fields.Count > 0 ? fields[^1] : "")</div>
+                            <div class="text-muted">@(fields.Count > 9 ? fields[9] : "")</div>
                             @if (line.Skipped is not null)
                             {
                                 <div>Left out: @line.Skipped</div>

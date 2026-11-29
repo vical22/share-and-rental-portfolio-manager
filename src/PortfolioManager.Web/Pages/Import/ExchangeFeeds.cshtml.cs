@@ -124,6 +124,7 @@ public class ExchangeFeedsModel(
             var fresh = result.Rows.Where(r => !imported.Contains(r.Reference)).ToList();
             AlreadyImported = result.Rows.Count - fresh.Count;
             result = await FeedCsv.ValueAsync(result with { Rows = fresh }, currency, ConvertAsync(currency), usdPrices, ct);
+            result = FeedCsv.GroupRewards(result, currency);
 
             var csv = FeedCsv.Write(result.Rows, currency, feed.Name);
             LeftOut = result.LeftOut;
@@ -193,8 +194,8 @@ public class ExchangeFeedsModel(
         }
 
         // Remember what went in, so the next fetch leaves it out. Lines with errors aren't remembered and come back next time.
-        var notes = CsvImport.Lines(csv).ToDictionary(l => l.Number, l => CsvImport.Split(l.Text) is { Count: > 0 } f ? f[^1] : "");
-        await store.AddImportedAsync(portfolioId, feed.Id, rows.Select(r => FeedCsv.ReferenceOf(notes.GetValueOrDefault(r.Line, ""))).Where(r => r.Length > 0));
+        var refs = CsvImport.Lines(csv).ToDictionary(l => l.Number, l => CsvImport.Split(l.Text) is { Count: > 0 } f ? f[^1] : "");
+        await store.AddImportedAsync(portfolioId, feed.Id, rows.SelectMany(r => FeedCsv.ReferencesOf(refs.GetValueOrDefault(r.Line, ""))));
         var errors = Preview.ErrorCount;
         await store.SetResultAsync(portfolioId, feed.Id,
             $"Imported {rows.Count}" + (errors > 0 ? $"; {errors} with errors left to add by hand or fetch again." : "."),
@@ -244,7 +245,7 @@ public class ExchangeFeedsModel(
     }
 
     private ToPortfolioCurrency ConvertAsync(string currency) => async (from, amount, date) =>
-        from == currency ? amount : await fx.GetAsync(from, currency, date) is { } rate ? rate.ToPortfolio(amount) : null;
+        from == currency ? amount : await fx.GetAsync(from, currency, date) is { Rate: > 0 } rate ? amount / rate.Rate : null; // unrounded: rewards can be fractions of a cent
 
     /// <summary>As on Import crypto: trades priced in another currency take the FX close on file for their date.</summary>
     private async Task<CryptoPreview> FillExchangeRatesAsync(CryptoPreview preview, string currency)

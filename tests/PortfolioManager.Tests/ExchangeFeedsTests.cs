@@ -67,11 +67,45 @@ public class ExchangeFeedsTests
     }
 
     [Fact]
-    public void Reference_is_read_back_from_the_note()
+    public void References_are_read_back_from_the_last_column()
     {
-        var csv = FeedCsv.Write([new FeedRow(Utc(2025, 4, 1), FeedKind.Swap, "USDT", 1m, "BTCUSDT-77", ToCoin: "BTC", ToQuantity: 1m, Note: "fee 0.1 BNB, not included")], "AUD", "Binance");
+        var csv = FeedCsv.Write([new FeedRow(Utc(2025, 4, 1), FeedKind.Reward, "SOL", 1m, "c", Value: 5m, ValueCurrency: "AUD", Members: ["a", "b", "c"], Note: "3 payments added together")], "AUD", "Binance");
         var last = PortfolioManager.Core.Imports.CsvImport.Split(csv.Split('\n')[1])[^1];
-        Assert.Equal("BTCUSDT-77", FeedCsv.ReferenceOf(last));
+        Assert.Equal(["a", "b", "c"], FeedCsv.ReferencesOf(last));
+    }
+
+    [Fact]
+    public void Tiny_rewards_are_added_up_until_they_are_worth_a_cent()
+    {
+        // Like the Binance lines that failed: 0.0007 AUD a day of SOL interest, plus one AXS reward worth a dollar
+        var days = Enumerable.Range(0, 20).Select(i =>
+            new FeedRow(Utc(2022, 12, 1 + i), FeedKind.Reward, "SOL", 0.0000871m, $"sol{i}", Value: 0.0007m, ValueCurrency: "AUD", RewardType: "Interest")).ToList();
+        days.Add(new FeedRow(Utc(2022, 12, 5), FeedKind.Reward, "AXS", 0.1m, "axs", Value: 1.02m, ValueCurrency: "AUD"));
+        var grouped = FeedCsv.GroupRewards(new FeedResult(days, [], []), "AUD");
+
+        var sol = grouped.Rows.Where(r => r.Coin == "SOL").ToList();
+        Assert.Equal(2, sol.Count);                      // 8 days reach half a cent, twice; the last 4 days stay under it
+        Assert.Equal(16, sol.Sum(r => r.References.Count));
+        Assert.Single(grouped.LeftOut);                  // the rest of the financial year rounds to nothing
+        Assert.Equal("axs", Assert.Single(grouped.Rows, r => r.Coin == "AXS").Reference);
+
+        var preview = CryptoExchangeCsv.Parse("headers", FeedCsv.Write(grouped.Rows, "AUD", "Binance"), Today, "AUD", "Binance (API)");
+        Assert.Equal(0, preview.ErrorCount);
+        Assert.Equal(0.01m, preview.Lines.First(l => l.Row!.Reward!.Code == "SOL-AUD").Row!.Reward!.Value);
+    }
+
+    [Fact]
+    public void Carried_rewards_stop_at_30_June()
+    {
+        var rows = new List<FeedRow>
+        {
+            new(new DateTime(2023, 6, 29, 2, 0, 0, DateTimeKind.Utc), FeedKind.Reward, "XLM", 0.01m, "a", Value: 0.003m, ValueCurrency: "AUD", RewardType: "Interest"),
+            new(new DateTime(2023, 7, 2, 2, 0, 0, DateTimeKind.Utc), FeedKind.Reward, "XLM", 0.01m, "b", Value: 0.003m, ValueCurrency: "AUD", RewardType: "Interest"),
+            new(new DateTime(2023, 7, 3, 2, 0, 0, DateTimeKind.Utc), FeedKind.Reward, "XLM", 0.01m, "c", Value: 0.003m, ValueCurrency: "AUD", RewardType: "Interest"),
+        };
+        var grouped = FeedCsv.GroupRewards(new FeedResult(rows, [], []), "AUD");
+        Assert.Equal(["b", "c"], Assert.Single(grouped.Rows).References);
+        Assert.Single(grouped.LeftOut);
     }
 
     private sealed class FakePrices(decimal usd) : ICoinUsdPrices
