@@ -29,6 +29,7 @@ public static partial class BrokerCsv
         new("pearler", "Pearler", "Portfolio > Transactions, export to CSV."),
         new("superhero", "Superhero", "Account > Transaction history (trades), export to CSV."),
         VanguardFormat, // COU: BrokerCsv.Vanguard.cs
+        BetasharesFormat, // COU: BrokerCsv.Betashares.cs
         new("ibkr", "Interactive Brokers", "Activity statement (or a Flex query of trades) as CSV."),
         new("headers", "Another broker (CSV with a header row)", "Columns named like Date, Buy/Sell (or Type), Code (or Symbol), Quantity (or Units), Price, Brokerage."),
     ];
@@ -46,6 +47,7 @@ public static partial class BrokerCsv
         {
             var cols = CsvImport.Split(line).Select(Clean).ToList();
             if (LooksLikeVanguard(cols)) return Vanguard; // COU
+            if (LooksLikeBetashares(cols)) return Betashares; // COU
             if (cols.Contains("details") && cols.Any(c => c.StartsWith("debit")))
                 return "commsec";
             if (FindColumns(cols) is { } map && map.Has(Role.Code) && map.Has(Role.Quantity))
@@ -66,6 +68,7 @@ public static partial class BrokerCsv
         {
             Standard => ShareTradeCsv.Parse(text, today, defaultCurrency),
             Vanguard => ParseVanguard(text, today, defaultCurrency, defaultMarket), // COU
+            Betashares => ParseBetashares(text, today, defaultCurrency, defaultMarket), // COU
             "ibkr" => ParseInteractiveBrokers(text, today, defaultCurrency, defaultMarket),
             "commsec" when Detect(text) == "commsec" => ParseCommSecTransactions(text, today, defaultCurrency, defaultMarket),
             _ => ParseWithHeaders(text, today, defaultCurrency, defaultMarket, source),

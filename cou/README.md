@@ -17,10 +17,11 @@ update can clash.
 | `cou/Dockerfile` | The original `Dockerfile`'s steps plus copying `cou/branding` into `wwwroot` and appending `cou/dropzone` to `js/menu.js` and `css/site.css` *before* publishing (.NET serves static files from a list made at publish time). Records the original Dockerfile's sha256 prefix; `update.sh` stops if the original changes |
 | `cou/update.sh` | Updates to the original's latest version safely (below) |
 | `src/PortfolioManager.Core/Imports/BrokerCsv.Vanguard.cs`, `tests/PortfolioManager.Tests/VanguardCsvTests.cs` | **Vanguard Personal Investor** trade export on Import > Share trades: Product ID is the code, Investment the name, Type "Buy Trade"/"Sell Trade", Unit Price, Quantity, Value; dates like 24-Sep-25; no brokerage in the file (comes in as 0). Picked automatically by "Work it out from the file" too |
+| `src/PortfolioManager.Core/Imports/BrokerCsv.Betashares.cs`, `tests/PortfolioManager.Tests/BetasharesCsvTests.cs` | **Betashares Direct** transactions export: Symbol `VAS:AU` is code VAS on the ASX, Effective Date, Price, Quantity (fractional, rounded to 8 decimal places; negative for a sale), Gross. Buys, sells and distribution reinvestments (as buys) come in; securities transfers in/out, distributions, deposits and withdrawals are left out. Picked automatically too |
 
 Original files edited by COU (each line marked `// COU`):
 
-- `src/PortfolioManager.Core/Imports/BrokerCsv.cs`: 3 lines that plug in the Vanguard format: its entry in `Formats`, its check in `Detect`, its case in `Parse`. If an update clashes here, keep the original's version and add the three lines back.
+- `src/PortfolioManager.Core/Imports/BrokerCsv.cs`: 6 lines that plug in the Vanguard and Betashares formats: their entries in `Formats`, their checks in `Detect`, their cases in `Parse`. If an update clashes here, keep the original's version and add the six lines back.
 
 ## Updating to the original's latest version
 
