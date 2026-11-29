@@ -98,12 +98,14 @@ public class FundStatementsModel(CurrentPortfolio current, FundTaxStatementServi
         var (text, error) = FundStatementPdf.IsPdf(Upload?.FileName)
             ? (Upload!.Length is > 0 and <= FundStatementPdf.MaxBytes ? FundStatementPdf.ToCsv(Upload.OpenReadStream()) : (null, "Choose a PDF under 10 MB."))
             : await CsvUpload.ReadAsync(Upload);
+        if (error is null) // COU: a platform export with a row per distribution (FundStatementPlatformCsv.cs)
+            (text, error) = FundStatementPlatformCsv.Convert(text!);
         if (error is not null)
         {
             ModelState.AddModelError(nameof(Upload), error);
             return Page();
         }
-        Preview = Check(FundStatementCsv.Parse(text!));
+        Preview = FundStatementSources.Annotate(Check(FundStatementCsv.Parse(text!)), Statements); // COU: two platforms
         Data = CsvUpload.Encode(text!);
         return Page();
     }
@@ -117,13 +119,14 @@ public class FundStatementsModel(CurrentPortfolio current, FundTaxStatementServi
             ModelState.AddModelError(nameof(Upload), "The preview couldn't be read back. Choose the file again.");
             return Page();
         }
-        Preview = Check(FundStatementCsv.Parse(text));
+        Preview = FundStatementSources.Annotate(Check(FundStatementCsv.Parse(text)), Statements); // COU: two platforms
         if (Preview.FileError is not null || Preview.ValidCount == 0)
         {
             ModelState.AddModelError(nameof(Upload), "There are no statements to save.");
             return Page();
         }
-        var (added, replaced, failed) = await statements.ImportAsync(Portfolio!.PortfolioId, Preview.ValidRows.ToList());
+        var (added, replaced, failed) = await statements.ImportAsync(Portfolio!.PortfolioId,
+            FundStatementSources.Merge(Statements, Preview.ValidRows)); // COU: adds another platform's statement to the one entered
         if (failed is not null)
         {
             ModelState.AddModelError(nameof(Upload), $"Nothing was saved. {failed}");
