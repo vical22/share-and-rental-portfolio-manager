@@ -32,12 +32,18 @@ public static class CouExchangeFeeds
     /// <summary>COU: registers the exchange feeds; one line in Program.cs calls it.</summary>
     public static IServiceCollection AddCouExchangeFeeds(this IServiceCollection services)
     {
-        var timeout = TimeSpan.FromSeconds(60);
-        services.AddHttpClient<CoinSpotFeed>(c => c.Timeout = timeout);
-        services.AddHttpClient<SwyftxFeed>(c => c.Timeout = timeout);
-        services.AddHttpClient<CoinbaseFeed>(c => c.Timeout = timeout);
-        services.AddHttpClient<BinanceFeed>(c => c.Timeout = timeout);
-        services.AddHttpClient<BinanceUsdPrices>(c => c.Timeout = timeout);
+        // Some exchanges (Swyftx) refuse requests that don't say what's sending them
+        void Configure(HttpClient c)
+        {
+            c.Timeout = TimeSpan.FromSeconds(60);
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("PortfolioManager-ExchangeFeeds/1.0");
+            c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        }
+        services.AddHttpClient<CoinSpotFeed>(Configure);
+        services.AddHttpClient<SwyftxFeed>(Configure);
+        services.AddHttpClient<CoinbaseFeed>(Configure);
+        services.AddHttpClient<BinanceFeed>(Configure);
+        services.AddHttpClient<BinanceUsdPrices>(Configure);
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<CoinSpotFeed>());
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<SwyftxFeed>());
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<CoinbaseFeed>());

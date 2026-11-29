@@ -108,8 +108,11 @@ public sealed class SwyftxFeed(HttpClient http) : IExchangeFeed
         var text = await response.Content.ReadAsStringAsync(ct);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
             throw new ExchangeFeedException("Swyftx is limiting sign-ins. Wait a minute and fetch again.", response.StatusCode);
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            || Error(text).Contains("key", StringComparison.OrdinalIgnoreCase))
             throw new ExchangeFeedException($"Swyftx didn't accept the API key ({(int)response.StatusCode}: {Error(text)}). Make a new Read only key and save it again.", response.StatusCode);
+        if (!response.IsSuccessStatusCode)
+            throw new ExchangeFeedException($"Swyftx refused the sign-in ({(int)response.StatusCode}: {Error(text)}).", response.StatusCode);
         var doc = Parse(text, response.StatusCode);
         var token = doc.Str("accessToken", "access_token", "token");
         if (token.Length == 0)
