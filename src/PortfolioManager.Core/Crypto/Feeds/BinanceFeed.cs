@@ -71,7 +71,16 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
                     AddReward(x, "Staking reward", "amount", "time", "locked", rows);
             }
             foreach (var x in (await SignedAsync(c, "sapi/v1/asset/assetDividend", $"{window}&limit=500", ct)).Items("rows"))
+            {
+                if (IsTokenSwap(x.Str("enInfo")))
+                {
+                    // New coins handed out for old ones (a migration or rebrand): not income, and the old coins' cost carries over
+                    leftOut.Add(new(x.Time("divTime"), $"{x.Str("enInfo")}: {x.Str("amount")} {x.Str("asset")}",
+                        "A token swap or migration isn't income. Record it on Transactions > Record a crypto swap, from the old coin to these, at the old coins' cost."));
+                    continue;
+                }
                 AddReward(x, RewardName(x.Str("enInfo")), "amount", "divTime", "div", rows, x.Str("tranId", "id"), x.Str("enInfo"));
+            }
         }
 
         // Spot trades, pair by pair
@@ -173,6 +182,14 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
             return;
         var reference = id is { Length: > 0 } ? $"{prefix}-{id}" : $"{prefix}-{coin}-{Json.Unix(t)}-{qty.ToString(CultureInfo.InvariantCulture)}";
         rows[reference] = new FeedRow(t, FeedKind.Reward, coin, qty, reference, RewardType: kind, Note: note is { Length: > 0 } ? note : null);
+    }
+
+    /// <summary>Binance's distributions for a token swap, migration, rebrand or redenomination.</summary>
+    public static bool IsTokenSwap(string info)
+    {
+        var s = info.ToLowerInvariant();
+        return s.Contains("token swap") || s.Contains("swap distribution") || s.Contains("migration") || s.Contains("rebrand")
+            || s.Contains("redenomination") || s.Contains("conversion distribution");
     }
 
     private static string RewardName(string info)

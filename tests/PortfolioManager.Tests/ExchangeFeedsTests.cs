@@ -94,6 +94,13 @@ public class ExchangeFeedsTests
         Assert.Equal(0.01m, preview.Lines.First(l => l.Row!.Reward!.Code == "SOL-AUD").Row!.Reward!.Value);
     }
 
+    [Theory]
+    [InlineData("Token swap distribution for SOLO", true)]
+    [InlineData("MATIC to POL migration", true)]
+    [InlineData("ETH 2.0 Staking", false)]
+    [InlineData("Launchpool airdrop", false)]
+    public void Binance_token_swaps_are_not_rewards(string info, bool swap) => Assert.Equal(swap, BinanceFeed.IsTokenSwap(info));
+
     [Fact]
     public void Carried_rewards_stop_at_30_June()
     {
