@@ -50,6 +50,7 @@ public static class CouExchangeFeeds
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<BinanceFeed>());
         services.AddSingleton<IExchangeKeyProtector, ExchangeKeyProtector>();
         services.AddScoped<ExchangeFeedStore>();
+        services.AddScoped<CryptoTransferStore>();
         return services;
     }
 }

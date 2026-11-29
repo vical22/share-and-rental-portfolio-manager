@@ -273,6 +273,7 @@ public static class BackupPlan
         Owned("tblNavexaMapping", owner: "iUserId") with { Ids = Ids(("iAccountID", Accounts)) },
         Owned("tblNavexaSyncItem", owner: "iUserId"),
         Owned("tblCouExchangeFeedItem", owner: "iUserId"), // COU: exchange transactions already imported
+        Owned("tblCouCryptoTransfer", owner: "iUserId"), // COU: crypto transfers to follow up
         Owned("tblAttachments", "iAttachmentID") with { Sources = [new SourceColumn("iTargetID", "strKind", AttachmentTargets)] },
 
         Owned("tblLockedPeriod") with { Last = true },

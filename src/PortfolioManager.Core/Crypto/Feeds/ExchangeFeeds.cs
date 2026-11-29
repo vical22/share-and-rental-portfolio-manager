@@ -8,7 +8,7 @@ namespace PortfolioManager.Core.Crypto.Feeds;
 // COU: crypto exchange API feeds. Each exchange's read-only API is turned into the generic "CSV with a header row"
 // layout that Import crypto already reads, so the preview, duplicate checks and import are the same as for a file.
 
-public enum FeedKind { Buy, Sell, Swap, Reward }
+public enum FeedKind { Buy, Sell, Swap, Reward, TransferOut, TransferIn }
 
 /// <summary>
 /// One transaction from an exchange. Quantity is in <see cref="Coin"/>. For a buy or sell, Price and Fee are in
@@ -31,11 +31,38 @@ public sealed record FeedRow(
     string? ValueCurrency = null,
     string RewardType = "Staking reward",
     string? Note = null,
-    IReadOnlyList<string>? Members = null)
+    IReadOnlyList<string>? Members = null,
+    decimal CoinFee = 0,
+    string? Address = null,
+    string? TxId = null,
+    bool IsFee = false)
 {
     /// <summary>The exchange references this row stands for: its own, or each reward added into it.</summary>
     public IReadOnlyList<string> References => Members is { Count: > 0 } m ? m : [Reference];
+
+    public bool IsTransfer => Kind is FeedKind.TransferOut or FeedKind.TransferIn;
+
+    /// <summary>
+    /// Coins moved off or onto the exchange: Quantity is what arrived at the other end, CoinFee what the network fee
+    /// took (in the same coin). The transfer itself waits on Crypto transfers to follow up; a fee becomes a sale of
+    /// the fee coins at their market value (no cash received), because paying a fee in coins disposes of them.
+    /// </summary>
+    public static IEnumerable<FeedRow> Transfer(DateTime timeUtc, bool @out, string coin, decimal quantity, decimal fee, string reference,
+        string? address = null, string? txId = null, string? note = null, decimal? feePrice = null)
+    {
+        yield return new FeedRow(timeUtc, @out ? FeedKind.TransferOut : FeedKind.TransferIn, coin, quantity, reference,
+            CoinFee: fee, Address: address, TxId: txId, Note: note);
+        if (fee > 0)
+            yield return FeeSale(timeUtc, coin, fee, reference + ":fee", $"network fee for sending {quantity:0.########} {coin}", feePrice);
+    }
+
+    /// <summary>Coins paid as a fee: a sale at market value with nothing received. The price is filled in when it's valued.</summary>
+    public static FeedRow FeeSale(DateTime timeUtc, string coin, decimal quantity, string reference, string note, decimal? priceAud = null) =>
+        new(timeUtc, FeedKind.Sell, coin, quantity, reference, priceAud is null ? "" : "AUD", priceAud, IsFee: true, Note: note);
 }
+
+/// <summary>A transfer read back from a previewed feed, to save on Crypto transfers to follow up.</summary>
+public sealed record FeedTransferLine(DateTime LocalTime, bool Out, string Coin, decimal Quantity, decimal Fee, string Reference, string? Address, string? TxId);
 
 /// <summary>A transaction the exchange reported that isn't a buy, sell, swap or reward (a deposit, a send), or couldn't be read.</summary>
 public sealed record FeedLeftOut(DateTime? TimeUtc, string What, string Why);
@@ -80,7 +107,7 @@ public delegate Task<decimal?> ToPortfolioCurrency(string currency, decimal amou
 public static class FeedCsv
 {
     public static readonly string[] Header =
-        ["Date", "Type", "Pair", "Quantity", "Price", "Total {0}", "Fee {0}", "Received amount", "Received asset", "Notes", "Feed refs"];
+        ["Date", "Type", "Pair", "Quantity", "Price", "Total {0}", "Fee {0}", "Received amount", "Received asset", "Notes", "Transfer fee", "Address", "Tx id", "Feed refs"];
 
     public static readonly HashSet<string> Fiat = ["AUD", "USD", "NZD", "GBP", "EUR", "CAD", "SGD", "HKD", "JPY"];
 
@@ -119,15 +146,20 @@ public static class FeedCsv
                 FeedKind.Buy or FeedKind.Sell =>
                 [
                     date, r.Kind == FeedKind.Buy ? "Buy" : "Sell", $"{r.Coin}/{r.Quote}", N(r.Quantity), N(r.Price),
-                    r.Quote == currency ? N(value) : "", N(r.Fee), "", "", Note(r, exchangeName), Refs(r),
+                    r.Quote == currency ? N(value) : "", N(r.Fee), "", "", Note(r, exchangeName), "", "", "", Refs(r),
+                ],
+                FeedKind.TransferOut or FeedKind.TransferIn =>
+                [
+                    date, r.Kind == FeedKind.TransferOut ? "Transfer out" : "Transfer in", $"{r.Coin}/", N(r.Quantity), "", "", "", "", "",
+                    Note(r, exchangeName), N(r.CoinFee), r.Address ?? "", r.TxId ?? "", Refs(r),
                 ],
                 FeedKind.Swap =>
                 [
-                    date, "Swap", $"{r.Coin}/{r.ToCoin}", N(r.Quantity), "", N(value), "", N(r.ToQuantity), r.ToCoin ?? "", Note(r, exchangeName), Refs(r),
+                    date, "Swap", $"{r.Coin}/{r.ToCoin}", N(r.Quantity), "", N(value), "", N(r.ToQuantity), r.ToCoin ?? "", Note(r, exchangeName), "", "", "", Refs(r),
                 ],
                 _ =>
                 [
-                    date, r.RewardType, $"{r.Coin}/{currency}", N(r.Quantity), "", N(value), "", "", "", Note(r, exchangeName), Refs(r),
+                    date, r.RewardType, $"{r.Coin}/{currency}", N(r.Quantity), "", N(value), "", "", "", Note(r, exchangeName), "", "", "", Refs(r),
                 ],
             };
             sb.Append(string.Join(",", fields.Select(Quote))).Append('\n');
@@ -140,6 +172,25 @@ public static class FeedCsv
         refs.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static string Refs(FeedRow r) => string.Join("|", r.References);
+
+    /// <summary>The transfer lines of a feed's CSV (the parser leaves them out), to save as transfers to follow up.</summary>
+    public static IReadOnlyList<FeedTransferLine> ReadTransfers(string csv)
+    {
+        var list = new List<FeedTransferLine>();
+        foreach (var (number, text) in PortfolioManager.Core.Imports.CsvImport.Lines(csv))
+        {
+            var f = PortfolioManager.Core.Imports.CsvImport.Split(text);
+            if (number == 1 || f.Count < 14 || !f[1].StartsWith("Transfer ", StringComparison.Ordinal))
+                continue;
+            if (!DateTime.TryParseExact(f[0], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+                || !decimal.TryParse(f[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var qty))
+                continue;
+            decimal.TryParse(f[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var fee);
+            list.Add(new FeedTransferLine(time, f[1] == "Transfer out", f[2].TrimEnd('/'), qty, fee, f[13],
+                f[11].Length > 0 ? f[11] : null, f[12].Length > 0 ? f[12] : null));
+        }
+        return list;
+    }
 
     private static string Note(FeedRow r, string exchangeName) =>
         r.Note is { Length: > 0 } n ? $"{exchangeName} API, {n}" : $"{exchangeName} API, ref {r.Reference}";
@@ -184,6 +235,22 @@ public static class FeedCsv
             }
             Flush(force: true);
         }
+        // Fees paid in coins (Binance's BNB, network fees): one sale per coin per day
+        var fees = rows.Where(r => r.IsFee && r.Price is > 0 && r.Quote == currency).ToList();
+        rows = rows.Except(fees).ToList();
+        foreach (var day in fees.GroupBy(r => (r.Coin, Local(r.TimeUtc).Date)))
+        {
+            var parts = day.OrderBy(r => r.TimeUtc).ToList();
+            var value = parts.Sum(p => p.Price!.Value * p.Quantity);
+            var qty = parts.Sum(p => p.Quantity);
+            rows.Add(parts.Count == 1 ? parts[0] : parts[^1] with
+            {
+                Quantity = qty,
+                Price = value / qty,
+                Members = parts.SelectMany(p => p.References).ToList(),
+                Note = $"{parts.Count} fees paid in {day.Key.Coin} on {day.Key.Date:d MMM yyyy} added together",
+            });
+        }
         return result with { Rows = rows.OrderBy(r => r.TimeUtc).ToList(), LeftOut = leftOut };
     }
 
@@ -227,7 +294,22 @@ public static class FeedCsv
 
     private static async Task<FeedRow> ValueRowAsync(FeedRow r, string currency, ToPortfolioCurrency convert, ICoinUsdPrices? prices, CancellationToken ct)
     {
-        if (r.Kind is FeedKind.Buy or FeedKind.Sell || (r.Value is not null && r.ValueCurrency == currency))
+        if (r.IsTransfer)
+            return r;
+        if (r.Kind is FeedKind.Buy or FeedKind.Sell)
+        {
+            if (r.Price is not null)
+                return r;
+            // A fee paid in coins: priced at the coins' market value
+            var day = DateOnly.FromDateTime(Local(r.TimeUtc));
+            decimal? feeUsd = r.Coin == "USD" || UsdStablecoins.Contains(r.Coin) ? r.Quantity
+                : prices is not null && await prices.UsdPriceAsync(r.Coin, r.TimeUtc, ct) is { } fp ? fp * r.Quantity : null;
+            return r.Coin == currency ? r with { Quote = currency, Price = 1 }
+                : feeUsd is { } fu && fu > 0 && await convert("USD", fu, day) is { } feeAud && feeAud > 0
+                    ? r with { Quote = currency, Price = feeAud / r.Quantity }
+                    : r with { Quote = currency };
+        }
+        if (r.Value is not null && r.ValueCurrency == currency)
             return r;
         var date = DateOnly.FromDateTime(Local(r.TimeUtc));
         decimal? usd = null;

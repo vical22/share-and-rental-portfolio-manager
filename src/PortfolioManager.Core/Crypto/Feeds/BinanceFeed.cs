@@ -28,7 +28,7 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
     public string SecretLabel => "Secret key";
     public bool UsesExtraCoins => true;
     public string KeyHelp => "Binance > Account > API Management > Create API (system generated). Leave only \"Enable Reading\" ticked, and restrict it to your home internet IP address. This page refuses a key that can trade or withdraw.";
-    public string Limits => "Binance only gives trades one pair at a time, so coins you have sold in full won't be found unless they're in the account's convert, buy or reward history: list them in \"Coins no longer held\". Futures, margin and P2P aren't read. Swaps and rewards are valued from Binance's US dollar prices at the hour, at the RBA rate.";
+    public string Limits => "Binance only gives trades one pair at a time, so coins you have sold in full won't be found unless they're in the account's convert, buy or reward history: list them in \"Coins no longer held\". Withdrawals and deposits go to Crypto transfers to follow up. Fees paid in BNB are sales of the BNB at its value. Futures, margin and P2P aren't read. Swaps and rewards are valued from Binance's US dollar prices at the hour, at the RBA rate.";
 
     public async Task<FeedResult> FetchAsync(ExchangeCredentials credentials, DateTime fromUtc, CancellationToken ct)
     {
@@ -46,6 +46,16 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
             foreach (var x in doc.Items("list"))
                 if (x.Str("orderStatus").Equals("SUCCESS", StringComparison.OrdinalIgnoreCase))
                     AddConvert(x, rows);
+        }
+
+        // Coins withdrawn and deposited, 90 days at a time
+        for (var s = fromUtc; s < now; s = s.AddDays(90))
+        {
+            var window = $"startTime={Json.Unix(s)}&endTime={Json.Unix(Min(s.AddDays(90), now))}";
+            foreach (var x in (await SignedAsync(c, "sapi/v1/capital/withdraw/history", $"{window}&limit=1000", ct)).Items())
+                AddWithdrawal(x, rows, leftOut);
+            foreach (var x in (await SignedAsync(c, "sapi/v1/capital/deposit/hisrec", $"{window}&limit=1000", ct)).Items())
+                AddDeposit(x, rows);
         }
 
         // Buys and sells with a card or bank transfer, 90 days at a time
@@ -125,16 +135,69 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
         var reference = $"{symbol}-{tr.Str("id")}";
         if (qty <= 0 || quoteQty <= 0)
             return;
+        var price = tr.Dec("price") ?? quoteQty / qty;
+        // A fee in a third coin (usually BNB) is a sale of those coins at their value; one in either side of the trade
+        // changes what was received (or given), as Binance takes it from the trade itself
+        if (commission > 0 && commissionAsset != baseCoin && commissionAsset != quote && commissionAsset.Length > 0)
+            rows[reference + ":fee"] = FeedRow.FeeSale(t, commissionAsset, commission, reference + ":fee", $"trading fee on {symbol} trade {tr.Str("id")}");
         if (FeedCsv.Fiat.Contains(quote))
         {
-            rows[reference] = new FeedRow(t, buy ? FeedKind.Buy : FeedKind.Sell, baseCoin, qty, reference, quote,
-                tr.Dec("price"), commissionAsset == quote ? Math.Round(commission, 2) : 0);
+            var units = qty;
+            var brokerage = 0m;
+            if (commissionAsset == quote)
+                brokerage = commission;
+            else if (commissionAsset == baseCoin)
+            {
+                // Bought 1 BTC, fee 0.001 BTC: 0.999 BTC received for the full price. Sold 1 BTC, fee in BTC: 1.001 BTC gone.
+                units = buy ? qty - commission : qty + commission;
+                brokerage = commission * price;
+            }
+            rows[reference] = new FeedRow(t, buy ? FeedKind.Buy : FeedKind.Sell, baseCoin, units, reference, quote, price, Math.Round(brokerage, 2));
             return;
         }
-        var note = commission > 0 && commissionAsset.Length > 0 ? $"fee {commission.ToString("0.########", CultureInfo.InvariantCulture)} {commissionAsset} not included" : null;
-        rows[reference] = buy
-            ? new FeedRow(t, FeedKind.Swap, quote, quoteQty, reference, ToCoin: baseCoin, ToQuantity: qty, Note: note)
-            : new FeedRow(t, FeedKind.Swap, baseCoin, qty, reference, ToCoin: quote, ToQuantity: quoteQty, Note: note);
+        var (give, giveQty, get, getQty) = buy ? (quote, quoteQty, baseCoin, qty) : (baseCoin, qty, quote, quoteQty);
+        if (commissionAsset == get)
+            getQty -= commission;
+        else if (commissionAsset == give)
+            giveQty += commission;
+        rows[reference] = new FeedRow(t, FeedKind.Swap, give, giveQty, reference, ToCoin: get, ToQuantity: getQty);
+    }
+
+    /// <summary>A completed withdrawal (status 6); amount is what was sent, transactionFee what the network took on top.</summary>
+    public static void AddWithdrawal(JsonElement x, Dictionary<string, FeedRow> rows, List<FeedLeftOut> leftOut)
+    {
+        var coin = x.Str("coin").ToUpperInvariant();
+        var time = x.Time("completeTime", "applyTime");
+        var status = (int)(x.Dec("status") ?? -1);
+        var what = $"Withdrawal of {x.Str("amount")} {coin} to {x.Str("address")}";
+        if (status is 1 or 3 or 5)
+            return; // cancelled, rejected, failed
+        if (status != 6)
+        {
+            leftOut.Add(new(time, what, $"Binance hadn't finished this withdrawal (status {status}). Fetch again once it's completed."));
+            return;
+        }
+        if (time is not { } t || x.Dec("amount") is not > 0 || coin.Length == 0)
+            return;
+        var reference = $"withdraw-{x.Str("id")}";
+        var note = x.Str("transferType") == "1" ? "to another Binance account" : x.Str("network") is { Length: > 0 } nw ? $"on {nw}" : null;
+        foreach (var r in FeedRow.Transfer(t, true, coin, x.Dec("amount")!.Value, x.Dec("transactionFee") ?? 0, reference,
+            x.Str("address") is { Length: > 0 } a ? a : null, x.Str("txId") is { Length: > 0 } tx ? tx : null, note))
+            rows[r.Reference] = r;
+    }
+
+    /// <summary>A credited deposit (status 1, or 6: credited but not yet withdrawable).</summary>
+    public static void AddDeposit(JsonElement x, Dictionary<string, FeedRow> rows)
+    {
+        var coin = x.Str("coin").ToUpperInvariant();
+        var status = (int)(x.Dec("status") ?? -1);
+        if (status is not (1 or 6) || x.Time("insertTime", "completeTime") is not { } t || x.Dec("amount") is not > 0 || coin.Length == 0)
+            return;
+        var reference = $"deposit-{(x.Str("id") is { Length: > 0 } id ? id : x.Str("txId"))}";
+        var note = x.Str("transferType") == "1" ? "from another Binance account" : x.Str("network") is { Length: > 0 } nw ? $"on {nw}" : null;
+        foreach (var r in FeedRow.Transfer(t, false, coin, x.Dec("amount")!.Value, 0, reference,
+            x.Str("address") is { Length: > 0 } a ? a : null, x.Str("txId") is { Length: > 0 } tx ? tx : null, note))
+            rows[r.Reference] = r;
     }
 
     public static void AddConvert(JsonElement x, Dictionary<string, FeedRow> rows)

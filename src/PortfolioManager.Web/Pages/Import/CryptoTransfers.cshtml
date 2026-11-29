@@ -1,0 +1,141 @@
+@page
+@model PortfolioManager.Web.Pages.Import.CryptoTransfersModel
+@using PortfolioManager.Core.Crypto.Feeds
+@{
+    ViewData["Title"] = "Crypto transfers to follow up";
+}
+@* COU: crypto transfers to follow up *@
+
+<div class="d-flex justify-content-between flex-wrap align-items-center pb-2 mb-3 border-bottom">
+    <h1 class="h2 mb-0">Crypto transfers to follow up</h1>
+    <a asp-page="/Import/ExchangeFeeds" class="btn btn-sm btn-outline-secondary">Crypto exchange feeds</a>
+</div>
+
+@if (Model.Portfolio is null)
+{
+    <div class="alert alert-info">You don't have access to any portfolios yet.</div>
+    return;
+}
+@if (Model.LoadError is not null)
+{
+    <div class="alert alert-warning">@Model.LoadError</div>
+    return;
+}
+@if (TempData["Message"] is string message)
+{
+    <div class="alert alert-success py-2">@message</div>
+}
+<div asp-validation-summary="All" class="alert alert-danger py-2" role="alert"></div>
+
+<p>
+    Coins the exchange feeds saw leave or arrive at an exchange for <strong>@Model.Portfolio.Name</strong>. A transfer isn't a sale, so the
+    coins stay in the holdings until you say where they went. Ask the client, then mark each one:
+</p>
+<ul class="small">
+    <li><strong>Own wallet or exchange</strong>: moved between the client's own accounts (a cold wallet, another exchange). Nothing more to record:
+        any network fee paid in the coin was already recorded as a sale of those coins at their value.</li>
+    <li><strong>Sold or given away</strong>: a private sale or a gift. It's recorded as a sale at the price you enter, or at the market value on the day if you leave it blank.</li>
+    <li><strong>Bought or received elsewhere</strong> (coins coming in): add the purchase by hand (Add > Trade, or another exchange's feed), then mark it.</li>
+</ul>
+
+@if (Model.Pending.Count == 0)
+{
+    <div class="alert alert-light border">Nothing to follow up.</div>
+}
+else
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><strong>@Model.Pending.Count</strong> to follow up</div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead class="table-light">
+                    <tr><th>Date</th><th>Exchange</th><th>What</th><th>To / from</th><th style="min-width: 22rem">What happened</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in Model.Pending)
+                    {
+                        Model.Matches.TryGetValue(t.Key, out var match);
+                        <tr>
+                            <td class="text-nowrap">@t.LocalTime.ToString("d MMM yyyy h:mm tt")</td>
+                            <td>@CryptoTransfersModel.Name(t.Exchange)</td>
+                            <td class="text-nowrap">
+                                <span class="badge @(t.Out ? "text-bg-warning" : "text-bg-info")">@(t.Out ? "Out" : "In")</span>
+                                @t.Quantity.ToString("0.########") @t.Coin
+                                @if (t.Fee > 0)
+                                {
+                                    <div class="small text-muted">+ @t.Fee.ToString("0.########") @t.Coin network fee (recorded as a sale)</div>
+                                }
+                            </td>
+                            <td class="small text-break">
+                                @if (t.Address is not null) { <div title="@t.Address">Address @CryptoTransfersModel.Short(t.Address)</div> }
+                                @if (t.TxId is not null) { <div class="text-muted" title="@t.TxId">Tx @CryptoTransfersModel.Short(t.TxId)</div> }
+                            </td>
+                            <td>
+                                @if (match is not null)
+                                {
+                                    <form method="post" asp-page-handler="ConfirmMatch" class="mb-2 p-2 border rounded bg-body-tertiary small">
+                                        <input type="hidden" name="Key" value="@(t.Out ? t.Key : match.Key)" />
+                                        <input type="hidden" name="MatchKey" value="@(t.Out ? match.Key : t.Key)" />
+                                        Looks like the same coins: @(t.Out ? "arrived at" : "sent from") <strong>@CryptoTransfersModel.Name(match.Exchange)</strong>,
+                                        @match.Quantity.ToString("0.########") @match.Coin on @match.LocalTime.ToString("d MMM yyyy h:mm tt").
+                                        <button type="submit" class="btn btn-sm btn-success ms-1">Confirm own transfer</button>
+                                    </form>
+                                }
+                                <form method="post" asp-page-handler="Resolve" class="d-flex flex-wrap gap-1 align-items-center">
+                                    <input type="hidden" name="Key" value="@t.Key" />
+                                    <select name="Status" class="form-select form-select-sm w-auto" required
+                                            onchange="this.form.querySelector('.proceeds').classList.toggle('d-none', this.value !== 'Disposed')">
+                                        <option value="">Choose…</option>
+                                        <option value="@TransferStatus.OwnAccount">@(t.Out ? "To own wallet or exchange" : "From own wallet or exchange")</option>
+                                        @if (t.Out)
+                                        {
+                                            <option value="@TransferStatus.Disposed">Sold or given away</option>
+                                        }
+                                        else
+                                        {
+                                            <option value="@TransferStatus.Recorded">Bought elsewhere (I've added it)</option>
+                                        }
+                                        <option value="@TransferStatus.Ignored">Ignore</option>
+                                    </select>
+                                    <input name="Proceeds" type="number" step="0.01" min="0" class="form-control form-control-sm w-auto proceeds d-none"
+                                           placeholder="Proceeds (blank: market value)" />
+                                    <input name="Note" class="form-control form-control-sm w-auto flex-grow-1" placeholder="Note, e.g. Ledger cold wallet" maxlength="300" />
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (Model.Resolved.Count > 0)
+{
+    <details>
+        <summary class="mb-2">@Model.Resolved.Count resolved</summary>
+        <div class="table-responsive">
+            <table class="table table-sm small align-middle">
+                <thead class="table-light"><tr><th>Date</th><th>Exchange</th><th>What</th><th>Outcome</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var t in Model.Resolved)
+                    {
+                        <tr>
+                            <td class="text-nowrap">@t.LocalTime.ToString("d MMM yyyy")</td>
+                            <td>@CryptoTransfersModel.Name(t.Exchange)</td>
+                            <td class="text-nowrap">@(t.Out ? "Out" : "In") @t.Quantity.ToString("0.########") @t.Coin</td>
+                            <td>@TransferStatus.Label(t.Status, t.Out)@(t.Note is { Length: > 0 } n ? $": {n}" : "")</td>
+                            <td>
+                                <form method="post" asp-page-handler="Reopen">
+                                    <input type="hidden" name="Key" value="@t.Key" />
+                                    <button type="submit" class="btn btn-sm btn-link p-0">Reopen</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </details>
+}

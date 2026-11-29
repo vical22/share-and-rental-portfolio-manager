@@ -94,6 +94,66 @@ public class ExchangeFeedsTests
         Assert.Equal(0.01m, preview.Lines.First(l => l.Row!.Reward!.Code == "SOL-AUD").Row!.Reward!.Value);
     }
 
+    [Fact]
+    public async Task Transfer_out_is_kept_for_follow_up_and_its_fee_is_a_sale_at_market_value()
+    {
+        // 0.5 BTC sent to a cold wallet, 0.0002 BTC network fee; BTC at US$65,000, 1 AUD = 0.65 USD
+        var rows = FeedRow.Transfer(Utc(2025, 3, 3), true, "BTC", 0.5m, 0.0002m, "withdraw-1", "bc1qcoldwallet", "tx99").ToList();
+        ToPortfolioCurrency convert = (cur, amount, date) => Task.FromResult<decimal?>(cur == "USD" ? amount / 0.65m : null);
+        var valued = await FeedCsv.ValueAsync(new FeedResult(rows, [], []), "AUD", convert, new FakePrices(65000m), default);
+        var csv = FeedCsv.Write(valued.Rows, "AUD", "Swyftx");
+
+        var preview = CryptoExchangeCsv.Parse("headers", csv, Today, "AUD", "Swyftx (API)");
+        Assert.Equal(0, preview.ErrorCount);
+        Assert.NotNull(Assert.Single(preview.Lines, l => l.Skipped is not null).Skipped);   // the transfer isn't a sale
+        var fee = Assert.Single(preview.ValidRows).Trade!;
+        Assert.Equal((TradeType.Sell, "BTC-AUD", 0.0002m), (fee.Type, fee.Code, fee.Quantity));
+        Assert.Equal(20m, Math.Round(fee.Quantity * fee.Price, 2));                         // 0.0002 × 65,000 / 0.65
+
+        var t = Assert.Single(FeedCsv.ReadTransfers(csv));
+        Assert.Equal((true, "BTC", 0.5m, 0.0002m, "withdraw-1", "bc1qcoldwallet", "tx99"), (t.Out, t.Coin, t.Quantity, t.Fee, t.Reference, t.Address!, t.TxId!));
+    }
+
+    [Fact]
+    public void Binance_fee_in_the_coin_bought_reduces_the_units_and_bnb_fees_are_sales()
+    {
+        var rows = new Dictionary<string, FeedRow>();
+        BinanceFeed.AddTrade(J("""{"id":1,"price":"100000","qty":"0.01","quoteQty":"1000","commission":"0.00001","commissionAsset":"BTC","time":1717200000000,"isBuyer":true}"""), "BTCAUD", "BTC", "AUD", rows);
+        BinanceFeed.AddTrade(J("""{"id":2,"price":"60000","qty":"0.01","quoteQty":"600","commission":"0.0005","commissionAsset":"BNB","time":1717200000000,"isBuyer":true}"""), "BTCUSDT", "BTC", "USDT", rows);
+        var buy = rows["BTCAUD-1"];
+        Assert.Equal((0.00999m, 1m), (buy.Quantity, buy.Fee));   // 0.00999 BTC for the full A$1,000 (fee A$1 of BTC)
+        var swap = rows["BTCUSDT-2"];
+        Assert.Equal((600m, 0.01m), (swap.Quantity, swap.ToQuantity!.Value));
+        var bnb = rows["BTCUSDT-2:fee"];
+        Assert.True(bnb.IsFee);
+        Assert.Equal((FeedKind.Sell, "BNB", 0.0005m), (bnb.Kind, bnb.Coin, bnb.Quantity));
+    }
+
+    [Fact]
+    public void Coinbase_send_is_a_transfer_with_its_network_fee()
+    {
+        var (rows, left) = CoinbaseFeed.Read([("BTC", J("""{"id":"s1","type":"send","status":"completed","created_at":"2025-02-01T00:00:00Z","amount":{"amount":"-0.1002","currency":"BTC"},"native_amount":{"amount":"-15030","currency":"AUD"},"network":{"hash":"abc","transaction_fee":{"amount":"0.0002","currency":"BTC"},"transaction_amount":{"amount":"0.1","currency":"BTC"}},"to":{"address":"bc1qledger"}}"""))]);
+        Assert.Empty(left);
+        var t = Assert.Single(rows, r => r.IsTransfer);
+        Assert.Equal((FeedKind.TransferOut, 0.1m, 0.0002m, "bc1qledger"), (t.Kind, t.Quantity, t.CoinFee, t.Address!));
+        var fee = Assert.Single(rows, r => r.IsFee);
+        Assert.Equal(150000m, fee.Price);   // A$15,030 / 0.1002 BTC
+    }
+
+    private static CryptoTransfer T(string exchange, string reference, bool @out, decimal qty, DateTime local) =>
+        new(exchange, reference, @out, "BTC", qty, 0, local, null, null, TransferStatus.Pending, null, null, null, null);
+
+    [Fact]
+    public void Matches_a_send_with_its_arrival_on_another_exchange()
+    {
+        var sent = T("swyftx", "w1", true, 0.5m, new DateTime(2025, 3, 3, 10, 0, 0));
+        var arrived = T("binance", "d1", false, 0.4999m, new DateTime(2025, 3, 3, 10, 40, 0));
+        var unrelated = T("binance", "d2", false, 0.2m, new DateTime(2025, 3, 3, 11, 0, 0));
+        var coldWallet = T("swyftx", "w2", true, 1m, new DateTime(2025, 5, 1));
+        var m = Assert.Single(CryptoTransferStore.SuggestMatches([sent, arrived, unrelated, coldWallet]));
+        Assert.Equal(("w1", "d1"), (m.Out.Reference, m.In.Reference));
+    }
+
     [Theory]
     [InlineData("Token swap distribution for SOLO", true)]
     [InlineData("MATIC to POL migration", true)]
@@ -179,7 +239,8 @@ public class ExchangeFeedsTests
         };
         var (rows, left) = CoinbaseFeed.Read(txs);
         Assert.Empty(left);
-        Assert.Equal(3, rows.Count);
+        Assert.Equal(4, rows.Count);
+        Assert.Equal((FeedKind.TransferOut, 0.1m), (rows[3].Kind, rows[3].Quantity));   // the send waits for follow-up
         Assert.Equal((FeedKind.Buy, 150000m), (rows[0].Kind, rows[0].Price!.Value));
         Assert.Equal((FeedKind.Swap, "BTC", 0.005m, "ETH", 0.2m, 755m), (rows[1].Kind, rows[1].Coin, rows[1].Quantity, rows[1].ToCoin!, rows[1].ToQuantity!.Value, rows[1].Value!.Value));
         Assert.Equal(FeedKind.Reward, rows[2].Kind);

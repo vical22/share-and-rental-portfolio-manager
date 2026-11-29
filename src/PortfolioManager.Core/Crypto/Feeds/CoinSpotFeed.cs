@@ -22,7 +22,7 @@ public sealed class CoinSpotFeed(HttpClient http) : IExchangeFeed
     public string KeyLabel => "Read-only API key";
     public string SecretLabel => "Secret";
     public string KeyHelp => "CoinSpot > Settings > API Keys > New API Key, choose Read Only. Copy the key and secret straight away; CoinSpot shows the secret once.";
-    public string Limits => "CoinSpot's API gives buy and sell orders (instant and market, with AUD values and fees) and referral payments. It has no staking rewards: add those on Income > Add a crypto reward, or import CoinSpot's staking CSV on Import crypto.";
+    public string Limits => "CoinSpot's API gives buy and sell orders (instant and market, with AUD values and fees) and referral payments. Coins sent and received are listed on Crypto transfers to follow up. It has no staking rewards: add those on Income > Add a crypto reward, or import CoinSpot's staking CSV on Import crypto.";
 
     public async Task<FeedResult> FetchAsync(ExchangeCredentials credentials, DateTime fromUtc, CancellationToken ct)
     {
@@ -31,6 +31,20 @@ public sealed class CoinSpotFeed(HttpClient http) : IExchangeFeed
         var end = DateTime.UtcNow.Date.AddDays(1);
         for (var start = fromUtc.Date; start < end; start = start.AddMonths(1))
             await OrdersAsync(credentials, start, Min(start.AddMonths(1), end), rows, leftOut, ct);
+
+        // Coins sent off CoinSpot or received onto it, a year at a time
+        for (var start = fromUtc.Date; start < end; start = start.AddYears(1))
+        {
+            var doc = await PostAsync(credentials, "my/sendreceive", new Dictionary<string, object>
+            {
+                ["startdate"] = start.ToString("yyyy-MM-dd"),
+                ["enddate"] = Min(start.AddYears(1), end).ToString("yyyy-MM-dd"),
+            }, ct);
+            foreach (var x in doc.Items("sendtransactions"))
+                AddTransfer(x, @out: true, fromUtc, rows);
+            foreach (var x in doc.Items("receivetransactions"))
+                AddTransfer(x, @out: false, fromUtc, rows);
+        }
 
         // Referral payments are income in coins
         var referrals = await PostAsync(credentials, "my/referralpayments", new Dictionary<string, object>(), ct);
@@ -111,6 +125,22 @@ public sealed class CoinSpotFeed(HttpClient http) : IExchangeFeed
         rows[reference] = buy
             ? new FeedRow(t, FeedKind.Swap, quote, other, reference, ToCoin: coin, ToQuantity: amount, Value: audTotal, ValueCurrency: audTotal is null ? null : "AUD")
             : new FeedRow(t, FeedKind.Swap, coin, amount.Value, reference, ToCoin: quote, ToQuantity: other, Value: audTotal, ValueCurrency: audTotal is null ? null : "AUD");
+    }
+
+    /// <summary>A send (with its fee in the coin, priced from CoinSpot's AUD value of the send) or a receive.</summary>
+    public static void AddTransfer(JsonElement x, bool @out, DateTime fromUtc, Dictionary<string, FeedRow> rows)
+    {
+        var coin = x.Str("coin").ToUpperInvariant();
+        if (x.Time("timestamp", "created", "date") is not { } t || t < fromUtc || x.Dec("amount") is not > 0 || coin.Length == 0 || coin.Contains("|||"))
+            return;
+        var amount = x.Dec("amount")!.Value;
+        var fee = @out ? x.Dec("sendfee") ?? 0 : 0;
+        var aud = x.Dec("aud");
+        var reference = $"{(@out ? "send" : "receive")}-{coin}-{Json.Unix(t)}-{amount}";
+        foreach (var r in FeedRow.Transfer(t, @out, coin, amount, fee, reference, x.Str(@out ? "address" : "from", "address") is { Length: > 0 } a ? a : null,
+            note: @out ? $"sent {amount:0.########} {coin}" : $"received {amount:0.########} {coin}",
+            feePrice: aud is > 0 ? aud / amount : null))
+            rows[r.Reference] = r;
     }
 
     private async Task<JsonElement> PostAsync(ExchangeCredentials c, string path, Dictionary<string, object> body, CancellationToken ct)

@@ -135,6 +135,7 @@ public static class MainMenu
                 new("Crypto", [
                     new("Crypto swap", "/Trades/CryptoSwap"),
                     new("Crypto reward", "/Payouts/AddCryptoReward") { Keywords = "staking airdrop" },
+                    new("Crypto transfers to follow up", "/Import/CryptoTransfers") { Keywords = "wallet withdrawal deposit" }, // COU
                 ]),
                 new("Corporate actions", [
                     new("Split or consolidation", "/CorporateActions/AddSplit"),

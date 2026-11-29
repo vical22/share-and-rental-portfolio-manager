@@ -28,6 +28,14 @@
 }
 <div asp-validation-summary="All" class="alert alert-danger py-2" role="alert"></div>
 
+@if (Model.PendingTransfers > 0)
+{
+    <div class="alert alert-warning py-2">
+        <strong>@Model.PendingTransfers</strong> crypto transfer@(Model.PendingTransfers == 1 ? "" : "s") to follow up for @Model.Portfolio.Name.
+        <a asp-page="/Import/CryptoTransfers" class="alert-link">Crypto transfers to follow up</a>
+    </div>
+}
+
 @if (preview is null)
 {
     <p>
@@ -153,7 +161,8 @@
         <div>
             From <strong>@Model.PreviewFeed?.Name</strong>:
             <strong>@preview.ValidCount</strong> ready,
-            <strong class="@(preview.ErrorCount > 0 ? "text-danger" : "")">@preview.ErrorCount</strong> with errors
+            <strong class="@(preview.ErrorCount > 0 ? "text-danger" : "")">@preview.ErrorCount</strong> with errors,
+            <strong class="@(Model.PreviewTransfers > 0 ? "text-warning-emphasis" : "")">@Model.PreviewTransfers</strong> transfer@(Model.PreviewTransfers == 1 ? "" : "s") to follow up
             @if (warnings > 0)
             {
                 <span>, <strong class="text-warning-emphasis">@warnings</strong> with warnings</span>
@@ -163,7 +172,7 @@
                 <span>; @Model.AlreadyImported already imported earlier (not shown)</span>
             }
         </div>
-        @if (preview.ValidCount > 0)
+        @if (preview.ValidCount > 0 || Model.PreviewTransfers > 0)
         {
             <form method="post" asp-page-handler="Import" class="ms-auto d-flex flex-wrap gap-3 align-items-center"
                   data-confirm="Import @preview.ValidCount transactions into @Model.Portfolio.Name?" onsubmit="return confirm(this.dataset.confirm);">
@@ -175,7 +184,7 @@
                     <input asp-for="WithCash" class="form-check-input" />
                     <label asp-for="WithCash" class="form-check-label small">Also record buys and sells in the bank account</label>
                 </div>
-                <button type="submit" class="btn btn-success">Import @preview.ValidCount</button>
+                <button type="submit" class="btn btn-success">Import @preview.ValidCount@(Model.PreviewTransfers > 0 ? $" + {Model.PreviewTransfers} transfers" : "")</button>
             </form>
         }
         <a asp-page="/Import/ExchangeFeeds" class="btn btn-outline-secondary">Cancel</a>
@@ -195,13 +204,19 @@
             <tbody>
                 @foreach (var line in preview.Lines)
                 {
-                    var css = line.Skipped is not null ? "text-muted" : line.IsValid ? (line.Warnings.Count > 0 ? "table-warning" : "") : "table-danger";
                     var fields = PortfolioManager.Core.Imports.CsvImport.Split(line.Text);
+                    var transfer = fields.Count > 1 && fields[1].StartsWith("Transfer ");
+                    var css = transfer ? "table-info" : line.Skipped is not null ? "text-muted" : line.IsValid ? (line.Warnings.Count > 0 ? "table-warning" : "") : "table-danger";
                     <tr class="@css">
                         @if (line.Row is { } r)
                         {
                             <td class="text-nowrap">@r.Date.ToString("d MMM yyyy")</td>
                             <td>@r.Description</td>
+                        }
+                        else if (transfer)
+                        {
+                            <td class="text-nowrap">@fields[0][..10]</td>
+                            <td>@fields[1] @fields[3] @fields[2].TrimEnd('/')@(fields.Count > 10 && fields[10].Length > 0 ? $" (network fee {fields[10]})" : "")</td>
                         }
                         else
                         {
@@ -210,7 +225,11 @@
                         }
                         <td class="small">
                             <div class="text-muted">@(fields.Count > 9 ? fields[9] : "")</div>
-                            @if (line.Skipped is not null)
+                            @if (transfer)
+                            {
+                                <div>Goes to <strong>Crypto transfers to follow up</strong>: the coins stay in the holdings until you mark where they went.</div>
+                            }
+                            else if (line.Skipped is not null)
                             {
                                 <div>Left out: @line.Skipped</div>
                             }

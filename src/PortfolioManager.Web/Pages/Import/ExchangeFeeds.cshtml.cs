@@ -20,6 +20,7 @@ public class ExchangeFeedsModel(
     CurrentPortfolio current,
     IEnumerable<IExchangeFeed> feeds,
     ExchangeFeedStore store,
+    CryptoTransferStore transfers,
     CryptoService crypto,
     ImportService imports,
     FxRateService fx,
@@ -46,6 +47,9 @@ public class ExchangeFeedsModel(
     public IReadOnlyList<FeedLeftOut> LeftOut { get; private set; } = [];
     public IReadOnlyList<string> FeedNotes { get; private set; } = [];
     public int AlreadyImported { get; private set; }
+    public int PendingTransfers { get; private set; }
+    /// <summary>Transfer lines in the preview, which go to Crypto transfers to follow up.</summary>
+    public int PreviewTransfers { get; private set; }
 
     public async Task OnGetAsync() => await LoadAsync();
 
@@ -121,7 +125,8 @@ public class ExchangeFeedsModel(
             var result = await feed.FetchAsync(credentials, fromUtc, ct);
 
             var imported = await store.GetImportedAsync(portfolioId, feed.Id);
-            var fresh = result.Rows.Where(r => !imported.Contains(r.Reference)).ToList();
+            var savedTransfers = await transfers.GetReferencesAsync(portfolioId, feed.Id);
+            var fresh = result.Rows.Where(r => r.IsTransfer ? !savedTransfers.Contains(r.Reference) : !imported.Contains(r.Reference)).ToList();
             AlreadyImported = result.Rows.Count - fresh.Count;
             result = await FeedCsv.ValueAsync(result with { Rows = fresh }, currency, ConvertAsync(currency), usdPrices, ct);
             result = FeedCsv.GroupRewards(result, currency);
@@ -172,18 +177,27 @@ public class ExchangeFeedsModel(
         }
         await BuildPreviewAsync(feed, csv);
         var rows = Preview!.ValidRows.ToList();
-        if (Preview.FileError is not null || rows.Count == 0)
+        var transferLines = FeedCsv.ReadTransfers(csv);
+        if (Preview.FileError is not null || (rows.Count == 0 && transferLines.Count == 0))
         {
             ModelState.AddModelError(string.Empty, "There's nothing that can be imported.");
             return Page();
         }
+        var refs = CsvImport.Lines(csv).ToDictionary(l => l.Number, l => CsvImport.Split(l.Text) is { Count: > 0 } f ? f[^1] : "");
+        // Fees paid in coins are sales with nothing received, so they never go through the bank account
+        bool IsFee(CryptoImportRow r) => FeedCsv.ReferencesOf(refs.GetValueOrDefault(r.Line, "")) is { Count: > 0 } rs && rs.All(x => x.EndsWith(":fee", StringComparison.Ordinal));
         try
         {
-            var result = await crypto.ImportAsync(portfolioId, rows, WithCash);
-            if (!result.Ok)
+            foreach (var (part, cash) in new[] { (rows.Where(r => !IsFee(r)).ToList(), WithCash), (rows.Where(IsFee).ToList(), false) })
             {
-                ModelState.AddModelError(string.Empty, $"Nothing was imported. {result.Error}");
-                return Page();
+                if (part.Count == 0)
+                    continue;
+                var result = await crypto.ImportAsync(portfolioId, part, cash);
+                if (!result.Ok)
+                {
+                    ModelState.AddModelError(string.Empty, $"Nothing was imported. {result.Error}");
+                    return Page();
+                }
             }
         }
         catch (Exception ex)
@@ -194,16 +208,17 @@ public class ExchangeFeedsModel(
         }
 
         // Remember what went in, so the next fetch leaves it out. Lines with errors aren't remembered and come back next time.
-        var refs = CsvImport.Lines(csv).ToDictionary(l => l.Number, l => CsvImport.Split(l.Text) is { Count: > 0 } f ? f[^1] : "");
         await store.AddImportedAsync(portfolioId, feed.Id, rows.SelectMany(r => FeedCsv.ReferencesOf(refs.GetValueOrDefault(r.Line, ""))));
+        var newTransfers = await transfers.AddAsync(portfolioId, feed.Id, transferLines);
         var errors = Preview.ErrorCount;
         await store.SetResultAsync(portfolioId, feed.Id,
             $"Imported {rows.Count}" + (errors > 0 ? $"; {errors} with errors left to add by hand or fetch again." : "."),
             errors == 0 ? FetchedToUtc : null);
 
         TempData["Message"] = $"Imported {rows.Count} transaction{(rows.Count == 1 ? "" : "s")} from {feed.Name} into {Portfolio.Name}."
-            + (errors > 0 ? $" {errors} line{(errors == 1 ? "" : "s")} with errors weren't imported; they'll be fetched again next time." : "");
-        return RedirectToPage("/Holdings");
+            + (errors > 0 ? $" {errors} line{(errors == 1 ? "" : "s")} with errors weren't imported; they'll be fetched again next time." : "")
+            + (newTransfers > 0 ? $" {newTransfers} transfer{(newTransfers == 1 ? "" : "s")} added to Crypto transfers to follow up." : "");
+        return newTransfers > 0 ? RedirectToPage("/Import/CryptoTransfers") : RedirectToPage("/Holdings");
     }
 
     private IExchangeFeed? Feed()
@@ -222,6 +237,7 @@ public class ExchangeFeedsModel(
         try
         {
             Connections = (await store.GetAllAsync(Portfolio.PortfolioId)).ToDictionary(c => c.Exchange);
+            PendingTransfers = await transfers.CountPendingAsync(Portfolio.PortfolioId);
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
         {
@@ -242,6 +258,7 @@ public class ExchangeFeedsModel(
             preview = CryptoExchangeCsv.FlagDuplicates(preview, await imports.GetExistingTradeKeysAsync(Portfolio!.PortfolioId));
         }
         Preview = preview;
+        PreviewTransfers = FeedCsv.ReadTransfers(csv).Count;
     }
 
     private ToPortfolioCurrency ConvertAsync(string currency) => async (from, amount, date) =>

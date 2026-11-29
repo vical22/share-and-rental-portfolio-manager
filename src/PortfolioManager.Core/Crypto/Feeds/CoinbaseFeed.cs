@@ -11,7 +11,7 @@ namespace PortfolioManager.Core.Crypto.Feeds;
 /// each request carries a fresh ES256 JWT (kid and sub are the key name, uri is "GET api.coinbase.com/path").
 /// Every wallet's transactions are read; each has the coins (amount) and its value in the account's own currency
 /// (native_amount, AUD for an Australian account). Converts and coin-for-coin Advanced trades are swaps; staking,
-/// inflation, interest and Earn payouts are rewards; sends, receives and deposits are left out.
+/// inflation, interest and Earn payouts are rewards; sends and receives go to Crypto transfers to follow up, with any network fee as a sale of the fee coins.
 /// </summary>
 public sealed class CoinbaseFeed(HttpClient http) : IExchangeFeed
 {
@@ -28,7 +28,7 @@ public sealed class CoinbaseFeed(HttpClient http) : IExchangeFeed
     private static readonly HashSet<string> RewardTypes =
         ["staking_reward", "inflation_reward", "interest", "earn_payout", "learning_reward", "coinbase_earn", "incentives_rewards_payout", "reward", "staking_rewards"];
     private static readonly HashSet<string> TransferTypes =
-        ["send", "receive", "fiat_deposit", "fiat_withdrawal", "exchange_deposit", "exchange_withdrawal", "pro_deposit", "pro_withdrawal",
+        ["fiat_deposit", "fiat_withdrawal", "exchange_deposit", "exchange_withdrawal", "pro_deposit", "pro_withdrawal",
          "transfer", "vault_withdrawal", "request", "wrap_asset", "unwrap_asset", "staking_transfer", "unstaking_transfer", "tx", "retail_simple_dust"];
 
     public async Task<FeedResult> FetchAsync(ExchangeCredentials credentials, DateTime fromUtc, CancellationToken ct)
@@ -103,6 +103,10 @@ public sealed class CoinbaseFeed(HttpClient http) : IExchangeFeed
                             RewardType: r.Contains("interest") ? "Interest" : r.Contains("learn") || r.Contains("earn_payout") || r == "coinbase_earn" ? "Learning reward"
                                 : r.Contains("staking") || r.Contains("inflation") ? "Staking reward" : "Reward"));
                     break;
+                case "send" or "receive":
+                    if (qty > 0)
+                        rows.AddRange(Send(tx, coin, amount.Qty, native.Value, t));
+                    break;
                 case var x when TransferTypes.Contains(x):
                     break; // moving coins in or out isn't a disposal
                 default:
@@ -140,6 +144,24 @@ public sealed class CoinbaseFeed(HttpClient http) : IExchangeFeed
                     Value: value > 0 ? value : null, ValueCurrency: value > 0 ? cur : null));
         }
         return (rows.OrderBy(r => r.TimeUtc).ToList(), leftOut);
+    }
+
+    /// <summary>
+    /// Coins sent off Coinbase (amount negative: the coins sent plus the network fee) or received onto it.
+    /// The fee is in network.transaction_fee and is a sale of those coins at their value.
+    /// </summary>
+    private static IEnumerable<FeedRow> Send(JsonElement tx, string coin, decimal signed, decimal nativeValue, DateTime t)
+    {
+        var @out = signed < 0;
+        var network = tx.Prop("network");
+        var fee = @out && network?.Prop("transaction_fee") is { } f && f.Str("currency").Equals(coin, StringComparison.OrdinalIgnoreCase) ? f.Dec("amount") ?? 0 : 0;
+        var total = Math.Abs(signed);
+        var sent = @out && network?.Prop("transaction_amount") is { } ta && ta.Dec("amount") is { } s && s > 0 ? s : total - fee;
+        var other = @out ? tx.Prop("to") : tx.Prop("from");
+        var address = other is { } o ? o.Str("address", "email", "resource") : "";
+        var priceAud = nativeValue > 0 && total > 0 ? nativeValue / total : (decimal?)null;
+        return FeedRow.Transfer(t, @out, coin, sent > 0 ? sent : total, fee, tx.Str("id"), address.Length > 0 ? address : null,
+            network?.Str("hash") is { Length: > 0 } h ? h : null, note: tx.Prop("details")?.Str("title"), feePrice: priceAud);
     }
 
     /// <summary>

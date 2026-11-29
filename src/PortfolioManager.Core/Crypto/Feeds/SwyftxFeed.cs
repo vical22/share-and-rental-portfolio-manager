@@ -28,7 +28,7 @@ public sealed class SwyftxFeed(HttpClient http) : IExchangeFeed
     public string KeyLabel => "API key";
     public string SecretLabel => "(not used: leave empty)";
     public string KeyHelp => "Swyftx > Profile > API Keys > Create new key, scope Read only. Copy the API key (the access token it also shows isn't needed). Swyftx shows it once.";
-    public string Limits => "Swyftx's API gives buy and sell orders with their AUD values and fees. Staking and Earn rewards aren't in it: add those on Income > Add a crypto reward, or import Swyftx's transaction report on Import crypto.";
+    public string Limits => "Swyftx's API gives buy and sell orders with their AUD values and fees. Coins withdrawn and deposited are listed on Crypto transfers to follow up. Staking and Earn rewards aren't in it: add those on Income > Add a crypto reward, or import Swyftx's transaction report on Import crypto.";
 
     public async Task<FeedResult> FetchAsync(ExchangeCredentials credentials, DateTime fromUtc, CancellationToken ct)
     {
@@ -50,7 +50,62 @@ public sealed class SwyftxFeed(HttpClient http) : IExchangeFeed
             if (orders.Count < PageSize || orders.All(o => o.Time("updated_time", "created_time") is { } t && t < fromUtc))
                 break;
         }
-        return new FeedResult(rows.OrderBy(r => r.TimeUtc).ToList(), leftOut, [Limits]);
+        // Coins withdrawn or deposited (endpoints as the PySwyft client uses them). A failure here doesn't lose the orders.
+        var notes = new List<string> { Limits };
+        foreach (var (path, @out) in new[] { ("history/withdraw/", true), ("history/deposit/", false) })
+        {
+            try
+            {
+                for (var page = 1; page < 1000; page++)
+                {
+                    var doc = await GetAsync($"{path}?limit={PageSize}&page={page}", token, ct);
+                    var items = doc.Items("items", "data", "history", "withdrawals", "deposits", "records").ToList();
+                    foreach (var x in items)
+                        ReadTransfer(x, @out, assets, fromUtc, rows, leftOut);
+                    if (items.Count < PageSize)
+                        break;
+                }
+            }
+            catch (ExchangeFeedException ex)
+            {
+                notes.Add($"Swyftx's {(@out ? "withdrawal" : "deposit")} history couldn't be read ({ex.Message}). Check transfers on Swyftx by hand.");
+            }
+        }
+        return new FeedResult(rows.OrderBy(r => r.TimeUtc).ToList(), leftOut, notes);
+    }
+
+    /// <summary>
+    /// A crypto withdrawal or deposit. Swyftx's docs couldn't be read, so the fields are looked for under the names
+    /// other clients use; one that can't be read is listed as left out with its record, rather than guessed.
+    /// </summary>
+    public static void ReadTransfer(JsonElement x, bool @out, IReadOnlyDictionary<int, string> assets, DateTime fromUtc, List<FeedRow> rows, List<FeedLeftOut> leftOut)
+    {
+        var time = x.Time("time", "updated", "updated_time", "created", "created_time", "date");
+        var assetField = x.Prop("asset", "assetId", "asset_id", "currency", "assetCode", "code");
+        var coin = assetField is { ValueKind: JsonValueKind.Number } n && n.TryGetInt32(out var id) && assets.TryGetValue(id, out var code) ? code
+            : assetField is { } a ? (a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "").ToUpperInvariant() : "";
+        if (int.TryParse(coin, out var numeric) && assets.TryGetValue(numeric, out var c2))
+            coin = c2;
+        var qty = x.Dec("quantity", "amount");
+        var status = x.Str("status", "statusName").ToLowerInvariant();
+        var what = $"Swyftx {(@out ? "withdrawal" : "deposit")} {x.Str("id", "uuid")}: {qty} {coin}";
+        if (time is { } t0 && t0 < fromUtc)
+            return;
+        if (FeedCsv.Fiat.Contains(coin))
+            return; // cash in or out of the bank
+        if (status.Contains("fail") || status.Contains("cancel") || status.Contains("reject") || status.Contains("expire"))
+            return;
+        if (time is not { } t || qty is not > 0 || coin.Length == 0)
+        {
+            leftOut.Add(new(time, what, $"This {(@out ? "withdrawal" : "deposit")} couldn't be read: {Json.Snippet(x.GetRawText())}. Add it to Crypto transfers to follow up by checking Swyftx."));
+            return;
+        }
+        var reference = (@out ? "withdraw-" : "deposit-") + (x.Str("id", "uuid", "withdrawalId", "depositId") is { Length: > 0 } i ? i : $"{coin}-{Json.Unix(t)}-{qty}");
+        var fee = @out ? x.Dec("fee", "feeAmount", "withdrawFee", "networkFee") ?? 0 : 0;
+        var address = x.Prop("address", "addressDetails") is { ValueKind: JsonValueKind.Object } ad ? ad.Str("address") : x.Str("address", "address_id", "addressId");
+        rows.AddRange(FeedRow.Transfer(t, @out, coin, qty.Value, fee, reference, address.Length > 0 ? address : null,
+            x.Str("txid", "txId", "transactionId", "hash", "txHash") is { Length: > 0 } tx ? tx : null,
+            note: status.Length > 0 && !status.Contains("complete") ? $"status {status}" : null));
     }
 
     public static void Read(JsonElement o, IReadOnlyDictionary<int, string> assets, List<FeedRow> rows, List<FeedLeftOut> leftOut)
