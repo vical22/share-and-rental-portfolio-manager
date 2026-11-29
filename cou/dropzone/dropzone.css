@@ -27,3 +27,5 @@
     opacity: 0;
     cursor: pointer;
 }
+/* Beside a button in a flex row (Fund statements, Look-through): the box takes the row */
+.d-flex > .cou-drop { flex: 1 1 18rem; }

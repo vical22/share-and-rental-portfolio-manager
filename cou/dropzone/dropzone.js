@@ -1,5 +1,6 @@
 
-// COU: turns each full-size file field (input[type=file].form-control, not the small -sm ones in tables) into a
+// COU: turns each page-level file field (input[type=file].form-control, small ones too, but not those in table rows or
+// squeezed into a line with a max-width, like the inspection photo field) into a
 // drag-and-drop box. The real file input stays in the form, stretched invisibly over the box, so clicking still opens
 // the file picker, a dropped file goes straight into it, and the form posts exactly as before.
 // Appended to menu.js by cou/Dockerfile, so no original page or layout is edited.
@@ -15,7 +16,7 @@
     };
 
     const enhance = input => {
-        if (input.dataset.couDrop || input.classList.contains('form-control-sm')) return;
+        if (input.dataset.couDrop || input.closest('td') || input.style.maxWidth) return;
         input.dataset.couDrop = '1';
 
         const zone = document.createElement('div');
