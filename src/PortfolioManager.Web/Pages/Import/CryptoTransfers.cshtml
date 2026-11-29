@@ -32,7 +32,8 @@
     coins stay in the holdings until you say where they went. Ask the client, then mark each one:
 </p>
 <ul class="small">
-    <li><strong>Own wallet or exchange</strong>: moved between the client's own accounts (a cold wallet, another exchange). Nothing more to record:
+    <li><strong>Own wallet or exchange</strong>: moved between the client's own accounts (a cold wallet, another exchange). Add a cold wallet's public addresses on
+        <a asp-page="/Import/ExchangeFeeds">Crypto exchange feeds</a> under Wallets and fetch it: its arrivals are then suggested as matches here. Nothing more to record:
         any network fee paid in the coin was already recorded as a sale of those coins at their value.</li>
     <li><strong>Sold or given away</strong>: a private sale or a gift. It's recorded as a sale at the price you enter, or at the market value on the day if you leave it blank.</li>
     <li><strong>Bought or received elsewhere</strong> (coins coming in): add the purchase by hand (Add > Trade, or another exchange's feed), then mark it.</li>
@@ -57,7 +58,7 @@ else
                         Model.Matches.TryGetValue(t.Key, out var match);
                         <tr>
                             <td class="text-nowrap">@t.LocalTime.ToString("d MMM yyyy h:mm tt")</td>
-                            <td>@CryptoTransfersModel.Name(t.Exchange)</td>
+                            <td>@Model.Name(t.Exchange)</td>
                             <td class="text-nowrap">
                                 <span class="badge @(t.Out ? "text-bg-warning" : "text-bg-info")">@(t.Out ? "Out" : "In")</span>
                                 @t.Quantity.ToString("0.########") @t.Coin
@@ -76,7 +77,7 @@ else
                                     <form method="post" asp-page-handler="ConfirmMatch" class="mb-2 p-2 border rounded bg-body-tertiary small">
                                         <input type="hidden" name="Key" value="@(t.Out ? t.Key : match.Key)" />
                                         <input type="hidden" name="MatchKey" value="@(t.Out ? match.Key : t.Key)" />
-                                        Looks like the same coins: @(t.Out ? "arrived at" : "sent from") <strong>@CryptoTransfersModel.Name(match.Exchange)</strong>,
+                                        Looks like the same coins: @(t.Out ? "arrived at" : "sent from") <strong>@Model.Name(match.Exchange)</strong>,
                                         @match.Quantity.ToString("0.########") @match.Coin on @match.LocalTime.ToString("d MMM yyyy h:mm tt").
                                         <button type="submit" class="btn btn-sm btn-success ms-1">Confirm own transfer</button>
                                     </form>
@@ -123,7 +124,7 @@ else
                     {
                         <tr>
                             <td class="text-nowrap">@t.LocalTime.ToString("d MMM yyyy")</td>
-                            <td>@CryptoTransfersModel.Name(t.Exchange)</td>
+                            <td>@Model.Name(t.Exchange)</td>
                             <td class="text-nowrap">@(t.Out ? "Out" : "In") @t.Quantity.ToString("0.########") @t.Coin</td>
                             <td>@TransferStatus.Label(t.Status, t.Out)@(t.Note is { Length: > 0 } n ? $": {n}" : "")</td>
                             <td>

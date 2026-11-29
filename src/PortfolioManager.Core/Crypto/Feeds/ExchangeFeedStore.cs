@@ -19,7 +19,14 @@ public sealed record ExchangeFeedConnection(
     string? ExtraCoins,
     DateTime? FetchedToUtc,
     DateTime? LastCheckedUtc,
-    string? LastResult);
+    string? LastResult,
+    string? Label = null,
+    string? Network = null,
+    string? Addresses = null)
+{
+    public const string WalletPrefix = "wallet-";
+    public bool IsWallet => Exchange.StartsWith(WalletPrefix, StringComparison.Ordinal);
+}
 
 /// <summary>
 /// COU: each portfolio's exchange keys (tblCouExchangeFeed, encrypted; the database never holds a plain key) and the
@@ -31,10 +38,35 @@ public sealed class ExchangeFeedStore(IDbConnectionFactory db, IExchangeKeyProte
     {
         await using var con = db.Create();
         var rows = await con.QueryAsync(
-            "SELECT strExchange, strKeyHint, strExtraCoins, dtmFetchedTo, dtmLastChecked, strLastResult FROM tblCouExchangeFeed WHERE iUserId = @portfolioId",
+            "SELECT strExchange, strKeyHint, strExtraCoins, dtmFetchedTo, dtmLastChecked, strLastResult, strLabel, strNetwork, strAddresses FROM tblCouExchangeFeed WHERE iUserId = @portfolioId ORDER BY strLabel",
             new { portfolioId });
         return rows.Select(r => new ExchangeFeedConnection((string)r.strExchange, (string?)r.strKeyHint, (string?)r.strExtraCoins,
-            Utc((DateTime?)r.dtmFetchedTo), Utc((DateTime?)r.dtmLastChecked), (string?)r.strLastResult)).ToList();
+            Utc((DateTime?)r.dtmFetchedTo), Utc((DateTime?)r.dtmLastChecked), (string?)r.strLastResult,
+            (string?)r.strLabel, (string?)r.strNetwork, (string?)r.strAddresses)).ToList();
+    }
+
+    /// <summary>
+    /// Adds a wallet (or replaces an existing one's label and addresses). The addresses are public, so they're also
+    /// kept in plain text to show on the page. Returns the wallet's feed id.
+    /// </summary>
+    public async Task<string> SaveWalletAsync(int portfolioId, string? walletId, string label, string network, IReadOnlyList<string> addresses, int? loginId)
+    {
+        var id = walletId is { Length: > 0 } w && w.StartsWith(ExchangeFeedConnection.WalletPrefix, StringComparison.Ordinal)
+            ? w : ExchangeFeedConnection.WalletPrefix + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6));
+        var joined = string.Join("\n", addresses);
+        var json = JsonSerializer.Serialize(new Stored(network, joined));
+        var name = label.Trim().Length > 100 ? label.Trim()[..100] : label.Trim();
+        await using var con = db.Create();
+        await con.ExecuteAsync("""
+            IF EXISTS (SELECT 1 FROM tblCouExchangeFeed WHERE iUserId = @portfolioId AND strExchange = @id)
+                UPDATE tblCouExchangeFeed SET strCredentialsProtected = @p, strLabel = @name, strNetwork = @network, strAddresses = @joined,
+                    strKeyHint = NULL, iSavedByLoginId = @loginId, dtmSaved = SYSUTCDATETIME()
+                WHERE iUserId = @portfolioId AND strExchange = @id;
+            ELSE
+                INSERT tblCouExchangeFeed (iUserId, strExchange, strCredentialsProtected, strLabel, strNetwork, strAddresses, iSavedByLoginId)
+                VALUES (@portfolioId, @id, @p, @name, @network, @joined, @loginId);
+            """, new { portfolioId, id, p = protector.Protect(json), name, network, joined, loginId });
+        return id;
     }
 
     public async Task SaveKeyAsync(int portfolioId, string exchange, string key, string secret, int? loginId)

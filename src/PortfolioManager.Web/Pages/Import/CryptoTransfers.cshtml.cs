@@ -19,6 +19,7 @@ namespace PortfolioManager.Web.Pages.Import;
 public class CryptoTransfersModel(
     CurrentPortfolio current,
     CryptoTransferStore transfers,
+    ExchangeFeedStore feedStore,
     CryptoService crypto,
     FxRateService fx,
     BinanceUsdPrices usdPrices,
@@ -115,13 +116,16 @@ public class CryptoTransfersModel(
         return RedirectToPage();
     }
 
-    public static string Name(string exchange) => exchange switch
+    private IReadOnlyDictionary<string, string> _labels = new Dictionary<string, string>();
+
+    /// <summary>An exchange's name, or a wallet's.</summary>
+    public string Name(string exchange) => exchange switch
     {
         "binance" => "Binance",
         "coinbase" => "Coinbase",
         "coinspot" => "CoinSpot",
         "swyftx" => "Swyftx",
-        _ => exchange,
+        _ => _labels.TryGetValue(exchange, out var label) ? label : exchange,
     };
 
     public static string Short(string? s) => s is null ? "" : s.Length > 18 ? $"{s[..8]}…{s[^6..]}" : s;
@@ -151,6 +155,7 @@ public class CryptoTransfersModel(
         try
         {
             var all = await transfers.GetAllAsync(Portfolio.PortfolioId);
+            _labels = (await feedStore.GetAllAsync(Portfolio.PortfolioId)).Where(c => c.Label is not null).ToDictionary(c => c.Exchange, c => c.Label!);
             Pending = all.Where(t => t.Status == TransferStatus.Pending).ToList();
             Resolved = all.Where(t => t.Status != TransferStatus.Pending).OrderByDescending(t => t.ResolvedUtc).Take(200).ToList();
             var matches = CryptoTransferStore.SuggestMatches(all);

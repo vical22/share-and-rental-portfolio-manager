@@ -154,6 +154,67 @@ public class ExchangeFeedsTests
         Assert.Equal(("w1", "d1"), (m.Out.Reference, m.In.Reference));
     }
 
+    [Fact]
+    public void Bitcoin_wallet_reads_arrivals_sends_with_change_and_fees()
+    {
+        const string Me = "bc1qcold", Change = "bc1qchange";
+        var txs = new[]
+        {
+            // 0.5 BTC arrives from Swyftx
+            J("""{"txid":"in1","fee":300,"status":{"confirmed":true,"block_time":1740990000},"vin":[{"prevout":{"scriptpubkey_address":"bc1qswyftx","value":90000000}}],"vout":[{"scriptpubkey_address":"bc1qcold","value":50000000},{"scriptpubkey_address":"bc1qswyftx","value":39999700}]}"""),
+            // 0.2 BTC sent to someone, 0.29999 back as change, 1,000 sats fee
+            J("""{"txid":"out1","fee":1000,"status":{"confirmed":true,"block_time":1743000000},"vin":[{"prevout":{"scriptpubkey_address":"bc1qcold","value":50000000}}],"vout":[{"scriptpubkey_address":"bc1qbuyer","value":20000000},{"scriptpubkey_address":"bc1qchange","value":29999000}]}"""),
+        };
+        var rows = WalletChains.Bitcoin(txs, [Me, Change], Utc(2025, 1, 1));
+        var arrival = Assert.Single(rows, r => r.Kind == FeedKind.TransferIn);
+        Assert.Equal((0.5m, "in1"), (arrival.Quantity, arrival.Reference));
+        var send = Assert.Single(rows, r => r.Kind == FeedKind.TransferOut);
+        Assert.Equal((0.2m, 0.00001m, "bc1qbuyer"), (send.Quantity, send.CoinFee, send.Address!));
+        Assert.Equal(0.00001m, Assert.Single(rows, r => r.IsFee).Quantity);
+    }
+
+    [Fact]
+    public void Swyftx_send_matches_its_arrival_in_the_cold_wallet()
+    {
+        var sent = T("swyftx", "withdraw-77", true, 0.5m, new DateTime(2025, 3, 3, 18, 0, 0));
+        var arrived = T("wallet-a1b2c3", "in1", false, 0.5m, new DateTime(2025, 3, 3, 19, 20, 0));
+        var m = Assert.Single(CryptoTransferStore.SuggestMatches([sent, arrived]));
+        Assert.Equal(("swyftx", "wallet-a1b2c3"), (m.Out.Exchange, m.In.Exchange));
+    }
+
+    [Fact]
+    public void Ethereum_wallet_reads_eth_gas_and_tokens_and_skips_spam()
+    {
+        const string Me = "0x1111111111111111111111111111111111111111";
+        var normal = new[]
+        {
+            J("""{"hash":"0xa","from":"0x2222222222222222222222222222222222222222","to":"0x1111111111111111111111111111111111111111","value":"1500000000000000000","isError":"0","timeStamp":"1740990000","gasUsed":"21000","gasPrice":"1000000000"}"""),
+            J("""{"hash":"0xb","from":"0x1111111111111111111111111111111111111111","to":"0x3333333333333333333333333333333333333333","value":"500000000000000000","isError":"0","timeStamp":"1743000000","gasUsed":"21000","gasPrice":"2000000000"}"""),
+        };
+        var tokens = new[]
+        {
+            J("""{"hash":"0xc","from":"0x2222222222222222222222222222222222222222","to":"0x1111111111111111111111111111111111111111","value":"2500000000","tokenSymbol":"USDC","tokenName":"USD Coin","tokenDecimal":"6","timeStamp":"1741000000","logIndex":"3"}"""),
+            J("""{"hash":"0xd","from":"0x4444444444444444444444444444444444444444","to":"0x1111111111111111111111111111111111111111","value":"1000","tokenSymbol":"CLAIM","tokenName":"Visit rewards.io to claim","tokenDecimal":"0","timeStamp":"1741000000","logIndex":"1"}"""),
+        };
+        var rows = WalletChains.Ethereum(Me, normal, [], tokens, Utc(2025, 1, 1), out var spam);
+        Assert.Equal(1, spam);
+        Assert.Equal(1.5m, Assert.Single(rows, r => r.Kind == FeedKind.TransferIn && r.Coin == "ETH").Quantity);
+        Assert.Equal(2500m, Assert.Single(rows, r => r.Coin == "USDC").Quantity);
+        var send = Assert.Single(rows, r => r.Kind == FeedKind.TransferOut);
+        Assert.Equal((0.5m, 0.000042m), (send.Quantity, send.CoinFee));   // 21,000 gas × 2 gwei
+    }
+
+    [Theory]
+    [InlineData("bitcoin", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", null)]
+    [InlineData("ethereum", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", null)]
+    [InlineData("bitcoin", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "doesn't look like")]
+    [InlineData("bitcoin", "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs", "extended public key")]
+    public void Wallet_addresses_are_checked(string network, string address, string? problem)
+    {
+        var result = WalletFeed.CheckAddresses(network, [address]);
+        if (problem is null) Assert.Null(result); else Assert.Contains(problem, result);
+    }
+
     [Theory]
     [InlineData("Token swap distribution for SOLO", true)]
     [InlineData("MATIC to POL migration", true)]

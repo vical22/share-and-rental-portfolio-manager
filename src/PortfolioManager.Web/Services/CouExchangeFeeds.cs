@@ -44,6 +44,7 @@ public static class CouExchangeFeeds
         services.AddHttpClient<CoinbaseFeed>(Configure);
         services.AddHttpClient<BinanceFeed>(Configure);
         services.AddHttpClient<BinanceUsdPrices>(Configure);
+        services.AddHttpClient<WalletChains>(Configure);
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<CoinSpotFeed>());
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<SwyftxFeed>());
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<CoinbaseFeed>());

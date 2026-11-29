@@ -49,7 +49,7 @@
         could lose the coins if the server were ever broken into.
     </p>
 
-    @foreach (var feed in Model.Feeds)
+    @foreach (var feed in Model.Exchanges)
     {
         Model.Connections.TryGetValue(feed.Id, out var c);
         <div class="card shadow-sm mb-3">
@@ -143,6 +143,92 @@
             </div>
         </div>
     }
+
+    <h2 class="h4 mt-4">Wallets</h2>
+    <p class="small">
+        The client's own wallets (a Ledger or Trezor cold wallet, or any self-custody wallet), read from public blockchain explorers with only
+        their <strong>public addresses</strong>: never ask for a recovery phrase or private key. Coins arriving and leaving become transfers to follow up,
+        so a send from an exchange can be matched with its arrival in the wallet. The addresses are sent to mempool.space (Bitcoin) or Blockscout (Ethereum) to look them up.
+    </p>
+    @foreach (var feed in Model.Wallets)
+    {
+        var c = Model.Connections[feed.Id];
+        var network = WalletFeed.Network(c.Network);
+        <div class="card shadow-sm mb-3">
+            <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+                <strong>@feed.Name</strong>
+                <span class="badge text-bg-secondary">@(network?.Name ?? c.Network)</span>
+                @if (c.FetchedToUtc is { } to)
+                {
+                    <span class="small text-muted">Imported up to @FeedCsv.Local(to).ToString("d MMM yyyy h:mm tt")</span>
+                }
+            </div>
+            <div class="card-body">
+                @if (c.LastResult is { } last)
+                {
+                    <p class="small mb-2">Last time@(c.LastCheckedUtc is { } lc ? $" ({FeedCsv.Local(lc):d MMM yyyy h:mm tt})" : ""): @last</p>
+                }
+                <form method="post" asp-page-handler="Fetch" class="row g-2 align-items-end mb-3"
+                      onsubmit="var b=this.querySelector('button');b.disabled=true;b.innerText='Fetching…';">
+                    <input type="hidden" name="Exchange" value="@feed.Id" />
+                    <div class="col-sm-4 col-md-3">
+                        <label class="form-label small mb-1" for="from-@feed.Id">Fetch from</label>
+                        <input id="from-@feed.Id" name="From" type="date" class="form-control" required
+                               value="@(Model.SuggestedFrom(feed.Id)?.ToString("yyyy-MM-dd"))" max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                    </div>
+                    <div class="col-auto"><button type="submit" class="btn btn-primary">Fetch and preview</button></div>
+                </form>
+                <details class="small">
+                    <summary>Addresses, change or remove</summary>
+                    <form method="post" asp-page-handler="SaveWallet" class="row g-2 mt-1">
+                        <input type="hidden" name="WalletId" value="@feed.Id" />
+                        <input type="hidden" name="WalletNetwork" value="@c.Network" />
+                        <div class="col-md-4">
+                            <label class="form-label mb-1">Name</label>
+                            <input name="WalletLabel" class="form-control" value="@feed.Name" required maxlength="100" />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label mb-1">Public addresses (one per line)</label>
+                            <textarea name="WalletAddresses" rows="3" class="form-control font-monospace small" spellcheck="false" required>@c.Addresses</textarea>
+                        </div>
+                        <div class="col-12"><button type="submit" class="btn btn-sm btn-outline-primary">Save changes</button></div>
+                    </form>
+                    <form method="post" asp-page-handler="Remove" class="mt-2" onsubmit="return confirm('Remove the wallet @feed.Name?');">
+                        <input type="hidden" name="Exchange" value="@feed.Id" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Remove wallet</button>
+                    </form>
+                </details>
+            </div>
+        </div>
+    }
+    <div class="card shadow-sm mb-3">
+        <div class="card-header"><strong>Add a wallet</strong></div>
+        <div class="card-body">
+            <form method="post" asp-page-handler="SaveWallet" class="row g-2">
+                <div class="col-md-4">
+                    <label class="form-label mb-1" for="wallet-label">Name</label>
+                    <input id="wallet-label" name="WalletLabel" class="form-control" placeholder="e.g. Ledger cold wallet" required maxlength="100" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label mb-1" for="wallet-network">Network</label>
+                    <select id="wallet-network" name="WalletNetwork" class="form-select" required
+                            onchange="document.getElementById('wallet-help').innerText = this.selectedOptions[0].dataset.help || '';">
+                        <option value="">Choose…</option>
+                        @foreach (var n in WalletFeed.Networks)
+                        {
+                            <option value="@n.Id" data-help="@n.AddressHelp">@n.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label mb-1" for="wallet-addresses">Public addresses (one per line)</label>
+                    <textarea id="wallet-addresses" name="WalletAddresses" rows="3" class="form-control font-monospace small" spellcheck="false" required></textarea>
+                    <div id="wallet-help" class="form-text"></div>
+                </div>
+                <div class="col-12"><button type="submit" class="btn btn-outline-primary">Add wallet</button></div>
+            </form>
+        </div>
+    </div>
     return;
 }
 

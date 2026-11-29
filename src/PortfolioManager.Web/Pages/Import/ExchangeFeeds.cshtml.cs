@@ -19,6 +19,7 @@ namespace PortfolioManager.Web.Pages.Import;
 public class ExchangeFeedsModel(
     CurrentPortfolio current,
     IEnumerable<IExchangeFeed> feeds,
+    WalletChains chains,
     ExchangeFeedStore store,
     CryptoTransferStore transfers,
     CryptoService crypto,
@@ -27,7 +28,15 @@ public class ExchangeFeedsModel(
     BinanceUsdPrices usdPrices,
     ILogger<ExchangeFeedsModel> logger) : PageModel
 {
-    public IReadOnlyList<IExchangeFeed> Feeds { get; } = feeds.ToList();
+    /// <summary>The exchanges, then the portfolio's wallets.</summary>
+    public IReadOnlyList<IExchangeFeed> Feeds { get; private set; } = feeds.ToList();
+    public IEnumerable<IExchangeFeed> Exchanges => Feeds.Where(f => f is not WalletFeed);
+    public IEnumerable<IExchangeFeed> Wallets => Feeds.Where(f => f is WalletFeed);
+
+    [BindProperty] public string? WalletId { get; set; }
+    [BindProperty] public string? WalletLabel { get; set; }
+    [BindProperty] public string? WalletNetwork { get; set; }
+    [BindProperty] public string? WalletAddresses { get; set; }
 
     [BindProperty] public string Exchange { get; set; } = "";
     [BindProperty] public string? Key { get; set; }
@@ -73,12 +82,31 @@ public class ExchangeFeedsModel(
         return RedirectToPage();
     }
 
+    public async Task<IActionResult> OnPostSaveWalletAsync()
+    {
+        if (!await LoadAsync())
+            return Page();
+        var network = WalletFeed.Network(WalletNetwork);
+        var addresses = WalletFeed.Addresses(WalletAddresses ?? "");
+        if (network is null)
+            ModelState.AddModelError(string.Empty, "Choose the wallet's network.");
+        else if (string.IsNullOrWhiteSpace(WalletLabel))
+            ModelState.AddModelError(string.Empty, "Give the wallet a name, e.g. Ledger cold wallet.");
+        else if (WalletFeed.CheckAddresses(network.Id, addresses) is { } problem)
+            ModelState.AddModelError(string.Empty, problem);
+        if (!ModelState.IsValid)
+            return Page();
+        await store.SaveWalletAsync(Portfolio!.PortfolioId, WalletId, WalletLabel!, network!.Id, addresses, null);
+        TempData["Message"] = $"Wallet \"{WalletLabel!.Trim()}\" saved with {addresses.Count} {network.Name} address{(addresses.Count == 1 ? "" : "es")}. Fetch it to bring in its transfers.";
+        return RedirectToPage();
+    }
+
     public async Task<IActionResult> OnPostRemoveAsync()
     {
         if (!await LoadAsync() || Feed() is not { } feed)
             return Page();
         await store.RemoveAsync(Portfolio!.PortfolioId, feed.Id);
-        TempData["Message"] = $"{feed.Name} key removed. What was already imported stays, and won't be imported twice if you add a key again.";
+        TempData["Message"] = feed is WalletFeed ? $"Wallet {feed.Name} removed. What was already imported stays." : $"{feed.Name} key removed. What was already imported stays, and won't be imported twice if you add a key again.";
         return RedirectToPage();
     }
 
@@ -237,6 +265,8 @@ public class ExchangeFeedsModel(
         try
         {
             Connections = (await store.GetAllAsync(Portfolio.PortfolioId)).ToDictionary(c => c.Exchange);
+            Feeds = feeds.Concat(Connections.Values.Where(c => c.IsWallet)
+                .Select(c => (IExchangeFeed)new WalletFeed(c.Exchange, c.Label ?? "Wallet", chains))).ToList();
             PendingTransfers = await transfers.CountPendingAsync(Portfolio.PortfolioId);
         }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
