@@ -1,0 +1,40 @@
+# COU Business Advisors changes
+
+This fork of [tonydarcy/share-and-rental-portfolio-manager](https://github.com/tonydarcy/share-and-rental-portfolio-manager)
+(AGPL-3.0) is run by COU Business Advisors for its own client work. Branch `main` mirrors the original; branch **`cou`**
+is what runs, and is `main` plus only the files below.
+
+**Rule that keeps updates painless:** COU changes go in *new* files (`cou/`, `docker-compose.cou.yml`). Editing the
+original's files is a last resort; keep any such edit small and list it here, because those are the only places an
+update can clash.
+
+| File | What it does |
+|---|---|
+| `docker-compose.cou.yml` | COU settings layered on the original `docker-compose.yml`: site name and address, SQL Server **Express**, data on the encrypted volume. `.env` (not in git) holds the database password and sets `COMPOSE_FILE` so plain `docker compose` uses both files |
+| `cou/rba-fx/` | Loads the RBA's free daily exchange rates (table F11.1) as FOREX prices, so a foreign trade with no rate gets its date's RBA rate. `python3 -m unittest cou/rba-fx/test_rba_fx.py` runs its tests |
+| `cou/update.sh` | Updates to the original's latest version safely (below) |
+
+Original files edited by COU: **none**.
+
+## Updating to the original's latest version
+
+On cou-server (`ssh i5`):
+
+```
+/srv/portfolio/app/cou/update.sh --check     # what's new
+/srv/portfolio/app/cou/update.sh             # back up, merge, test, rebuild, check
+```
+
+It backs up the database, merges, runs the RBA loader's tests, checks that the parts of the app the loader relies on
+haven't changed (how FX pairs are read, `uspUploadSharePrice`, the `db`/`web` service names), and only then rebuilds.
+If a check fails it stops with the old version still running. Then push the merged branch to GitHub from the PC.
+
+Undo a bad update: `git reset --hard ORIG_HEAD && docker compose up -d --build`. If the update's database migrations
+already ran, also restore the backup it made (`/srv/secure/portfolio/backup/PortfolioManager_<date>.bak`):
+`RESTORE DATABASE PortfolioManager FROM DISK = '/var/opt/backup/PortfolioManager_<date>.bak' WITH REPLACE` (sqlcmd in the
+`db` container, with the website stopped).
+
+## Licence
+
+AGPL-3.0, like the original. Used only internally at present; if clients are ever given access over the network, they
+must be offered this source (including the COU files).

@@ -1,0 +1,20 @@
+# COU Business Advisors settings, layered on the original docker-compose.yml (kept unchanged, so updates merge cleanly).
+# .env sets COMPOSE_FILE=docker-compose.yml:docker-compose.cou.yml, so plain "docker compose ..." uses both.
+services:
+  db:
+    environment:
+      MSSQL_PID: Express            # free edition licensed for production (10 GB per database)
+      MSSQL_MEMORY_LIMIT_MB: "4096"
+      TZ: Australia/Sydney
+    volumes:
+      - /srv/secure/portfolio/mssql:/var/opt/mssql        # on the encrypted volume
+      - /srv/secure/portfolio/backup:/var/opt/backup
+    restart: unless-stopped
+
+  web:
+    environment:
+      Site__Name: "COU Portfolio Manager"
+      Site__BaseUrl: "https://cou-server.tail4a71a1.ts.net"
+      TZ: Australia/Sydney
+    volumes:
+      - /srv/secure/portfolio/keys:/keys
