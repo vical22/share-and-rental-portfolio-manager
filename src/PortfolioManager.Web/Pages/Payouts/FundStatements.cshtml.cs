@@ -94,7 +94,10 @@ public class FundStatementsModel(CurrentPortfolio current, FundTaxStatementServi
     {
         if (!await LoadAsync())
             return Page();
-        var (text, error) = await CsvUpload.ReadAsync(Upload);
+        // COU: a PDF statement is read into the same CSV (FundStatementPdf.cs)
+        var (text, error) = FundStatementPdf.IsPdf(Upload?.FileName)
+            ? (Upload!.Length is > 0 and <= FundStatementPdf.MaxBytes ? FundStatementPdf.ToCsv(Upload.OpenReadStream()) : (null, "Choose a PDF under 10 MB."))
+            : await CsvUpload.ReadAsync(Upload);
         if (error is not null)
         {
             ModelState.AddModelError(nameof(Upload), error);

@@ -16,6 +16,7 @@ update can clash.
 | `cou/dropzone/` | Turns every full-size file field (trade, price, crypto and bank imports, backups, etc.) into a drag-and-drop box; the original file input stays inside it, so forms post as before. Small file fields in tables are left alone |
 | `cou/Dockerfile` | The original `Dockerfile`'s steps plus copying `cou/branding` into `wwwroot` and appending `cou/dropzone` to `js/menu.js` and `css/site.css` *before* publishing (.NET serves static files from a list made at publish time). Records the original Dockerfile's sha256 prefix; `update.sh` stops if the original changes |
 | `cou/price-updater/` | The original `PriceUpdater` (written for Windows Task Scheduler) as a container: EODHD end-of-day prices, then announced dividends and splits for held stocks, shown on Corporate actions > Announced. `run.sh` runs it (`--from yyyy-MM-dd` to go further back, `--build` to rebuild after an update); the API key is in `/srv/portfolio/eodhd.env` (mode 600, not in git). Not scheduled yet |
+| `src/PortfolioManager.Core/Imports/FundStatementPdf.cs`, `tests/PortfolioManager.Tests/FundStatementPdfTests.cs` | Payouts > Fund statements also takes the **PDF** of a Vanguard Personal Investor Annual Tax Report: each fund's components are read (PdfPig), checked against the report's totals (gross trust income, gross foreign income, total capital gains), and written out as the Fund statements CSV, so the usual preview and save apply. The report has no cash figure per fund, so it is worked out from the components (what the AMIT amount ties to) |
 | `src/PortfolioManager.Core/Prices/HeldSinceAnnouncementStore.cs` | Announced dividends and splits are fetched for stocks held today **and** any stock traded since the fetch's start date, so a holding sold in full still gets the dividends it paid while held |
 | `cou/update.sh` | Updates to the original's latest version safely (below) |
 | `src/PortfolioManager.Core/Imports/BrokerCsv.Vanguard.cs`, `tests/PortfolioManager.Tests/VanguardCsvTests.cs` | **Vanguard Personal Investor** trade export on Import > Share trades: Product ID is the code, Investment the name, Type "Buy Trade"/"Sell Trade", Unit Price, Quantity, Value; dates like 24-Sep-25; no brokerage in the file (comes in as 0). Picked automatically by "Work it out from the file" too |
@@ -25,6 +26,7 @@ Original files edited by COU (each line marked `// COU`):
 
 - `src/PortfolioManager.Core/Imports/BrokerCsv.cs`: 6 lines that plug in the Vanguard and Betashares formats: their entries in `Formats`, their checks in `Detect`, their cases in `Parse`. If an update clashes here, keep the original's version and add the six lines back.
 - `src/PortfolioManager.PriceUpdater/Program.cs`: 1 line (marked `// COU`) wraps `AnnouncementStore` in `HeldSinceAnnouncementStore`.
+- `src/PortfolioManager.Web/Pages/Payouts/FundStatements.cshtml.cs`: the upload line sends a `.pdf` to `FundStatementPdf` (marked `// COU`); `FundStatements.cshtml`: the file box accepts `.pdf` and one sentence says so.
 
 ## Updating to the original's latest version
 

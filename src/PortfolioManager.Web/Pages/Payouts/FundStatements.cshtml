@@ -33,10 +33,12 @@
         <p class="small text-muted mb-2">A CSV with one line per fund per year, such as the annual tax statement export from the share
             registry (Computershare, MUFG / Link, Boardroom, Automic) or your fund manager. Columns are found by their names, for example
             "Franked distributions" or "AMIT cost base net amount - excess"; Code and Year are needed. Or use these headings:
-            <code class="small">@FundStatementCsv.Template</code>. A statement already entered for the same fund and year is replaced.</p>
+            <code class="small">@FundStatementCsv.Template</code>. A statement already entered for the same fund and year is replaced.
+            <strong>Or the PDF</strong> of a Vanguard Personal Investor Annual Tax Report: each fund's figures are read, checked against the
+            report's totals, and the cash distribution is worked out from them. @* COU: FundStatementPdf.cs *@</p>
         <span asp-validation-for="Upload" class="text-danger small d-block"></span>
         <div class="d-flex flex-wrap gap-2 align-items-center">
-            <input type="file" asp-for="Upload" accept=".csv,.txt" class="form-control form-control-sm w-auto" required />
+            <input type="file" asp-for="Upload" accept=".csv,.txt,.pdf" class="form-control form-control-sm w-auto" required />
             <button class="btn btn-sm btn-outline-primary"><i class="bi bi-file-earmark-arrow-up"></i> Check the file</button>
         </div>
     </div>
