@@ -221,12 +221,17 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
             request.Headers.Add("X-MBX-APIKEY", c.Key);
             using var response = await http.SendAsync(request, ct);
             var text = await response.Content.ReadAsStringAsync(ct);
-            if ((response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode == 418) && attempt < 3)
+            if ((int)response.StatusCode == 418)
+                throw new ExchangeFeedException("Binance has blocked this server's address for a while for asking too often. Wait an hour and fetch again, from a later date if you can.", response.StatusCode);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30 * (attempt + 1));
-                await Task.Delay(wait, ct);
+                // Binance's limits are per minute; wait for the next one (or as long as it asks)
+                if (attempt >= MaxRateLimitWaits)
+                    throw new ExchangeFeedException($"Binance kept refusing for asking too often ({path}). Wait a few minutes and fetch again; what's already fetched isn't lost, as nothing was saved.", response.StatusCode);
+                await Task.Delay(Max(response.Headers.RetryAfter?.Delta ?? TimeSpan.Zero, UntilNextMinute()), ct);
                 continue;
             }
+            await PaceAsync(response, ct);
             JsonElement doc;
             try { doc = JsonDocument.Parse(text).RootElement.Clone(); }
             catch (JsonException) { throw new ExchangeFeedException($"Binance answered {(int)response.StatusCode} with something that isn't JSON: {Json.Snippet(text)}", response.StatusCode); }
@@ -242,6 +247,35 @@ public sealed class BinanceFeed(HttpClient http) : IExchangeFeed
             }, response.StatusCode);
         }
     }
+
+    private const int MaxRateLimitWaits = 8;
+
+    // Binance's per-minute limits, and how close to them to stop and wait for the next minute
+    private static readonly (string Header, int Limit)[] WeightHeaders =
+    [
+        ("X-SAPI-USED-UID-WEIGHT-1M", 180_000), // per account: Convert history costs 3,000 a call
+        ("X-SAPI-USED-IP-WEIGHT-1M", 12_000),
+        ("X-MBX-USED-WEIGHT-1M", 6_000),
+    ];
+
+    /// <summary>Waits for the next minute when a call has used most of a limit, so the next call isn't refused.</summary>
+    internal static async Task PaceAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        foreach (var (header, limit) in WeightHeaders)
+            if (response.Headers.TryGetValues(header, out var values) && int.TryParse(values.FirstOrDefault(), out var used) && used >= limit * 0.85)
+            {
+                await Task.Delay(UntilNextMinute(), ct);
+                return;
+            }
+    }
+
+    private static TimeSpan UntilNextMinute()
+    {
+        var now = DateTime.UtcNow;
+        return TimeSpan.FromSeconds(61 - now.Second);
+    }
+
+    private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 }
