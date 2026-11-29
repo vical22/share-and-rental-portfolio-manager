@@ -102,6 +102,12 @@
 }
 
 <h2 class="h5">By holding</h2>
+@if (Model.FromStatement.Count > 0) @* COU *@
+{
+    <p class="small text-muted">Funds marked <span class="badge text-bg-info fw-normal">statement</span> show their annual tax statement for the year
+        (Payouts &gt; Fund statements) instead of the payouts: the attributed amounts, with trust income including other income, NCMI and
+        foreign income. Their capital gains are in the net capital gain above.</p>
+}
 <div class="card shadow-sm">
     <div class="table-responsive">
         <table class="table table-hover table-sm align-middle mb-0">
@@ -135,7 +141,7 @@
                 @foreach (var l in Model.Report.Lines)
                 {
                     <tr>
-                        <td class="fw-bold">@l.StockCode</td>
+                        <td class="fw-bold">@l.StockCode @if (Model.FromStatement.Contains(PortfolioManager.Core.Tax.TaxableIncomeStatements.Key(l.ExchangeCode, l.StockCode))) { <span class="badge text-bg-info ms-1 fw-normal" title="Figures from the annual tax statement, not the payouts">statement</span> } @* COU *@</td>
                         <td class="text-muted small">@l.ExchangeCode</td>
                         <td class="text-end">@l.PaymentCount</td>
                         <td class="text-end">@l.CashReceived.ToString("C")</td>
