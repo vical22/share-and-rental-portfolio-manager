@@ -46,7 +46,7 @@ public class TradesModel(CurrentPortfolio current, ImportService imports, FxRate
         if (Portfolio is null)
             return Forbid();
 
-        var (text, error) = await CsvUpload.ReadAsync(Upload);
+        var (text, error) = await CouTradeUpload.ReadAsync(Upload); // COU: .xlsx too (Moomoo)
         if (error is not null)
         {
             ModelState.AddModelError(string.Empty, error);
