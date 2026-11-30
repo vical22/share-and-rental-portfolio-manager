@@ -25,7 +25,7 @@ public static partial class BrokerCsv
         new("commsec", "CommSec", "Portfolio > Accounts > Transactions, download as CSV (lines like \"B 100 CBA @ 95.50\"), or the trade confirmations CSV."),
         new("cmc", "CMC Invest", "Portfolio > Trade history (or Confirmations), export to CSV."),
         new("selfwealth", "SelfWealth", "Trade History, export to CSV."),
-        new("stake", "Stake", "Activity (ASX or Wall St), export trades to CSV."),
+        StakeFormat, // COU: BrokerCsv.Stake.cs (replaces the original "stake" entry, in the same place)
         new("pearler", "Pearler", "Portfolio > Transactions, export to CSV."),
         new("superhero", "Superhero", "Account > Transaction history (trades), export to CSV."),
         VanguardFormat, // COU: BrokerCsv.Vanguard.cs
@@ -59,6 +59,7 @@ public static partial class BrokerCsv
             if (LooksLikeSelfWealthCash(cols)) return SelfWealthCashAccount(text); // COU
             if (LooksLikeWestpac(cols)) return Westpac; // COU
             if (LooksLikeWestpacIntl(cols)) return WestpacIntl; // COU
+            if (LooksLikeStake(cols)) return Stake; // COU
             if (cols.Contains("details") && cols.Any(c => c.StartsWith("debit")))
                 return "commsec";
             if (FindColumns(cols) is { } map && map.Has(Role.Code) && map.Has(Role.Quantity))
@@ -86,6 +87,7 @@ public static partial class BrokerCsv
             StGeorge => ParseStGeorge(text, today, defaultCurrency), // COU
             Westpac => ParseWestpac(text, today, defaultCurrency), // COU
             WestpacIntl => ParseWestpacIntl(text, today, defaultCurrency), // COU
+            Stake when Detect(text) == Stake => ParseStake(text, today, defaultCurrency), // COU: other CSVs still go to the header reader
             "ibkr" => ParseInteractiveBrokers(text, today, defaultCurrency, defaultMarket),
             "cmc" when Detect(text) == StGeorge => ParseStGeorge(text, today, defaultCurrency), // COU: CMC Confirmation - Historic.csv
             "commsec" when Detect(text) == "commsec" => ParseCommSecTransactions(text, today, defaultCurrency, defaultMarket),

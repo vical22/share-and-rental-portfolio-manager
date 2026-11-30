@@ -22,6 +22,8 @@ public static partial class BrokerCsv
     /// </summary>
     public static string WorkbookTrades(IReadOnlyList<XlsxSheet> sheets)
     {
+        if (StakeSheets(sheets) is { } stake) // Stake: the AUS and Wall St sheets together
+            return stake;
         foreach (var s in sheets)
             if (Detect(s.Csv) is not Standard)
                 return s.Csv;
