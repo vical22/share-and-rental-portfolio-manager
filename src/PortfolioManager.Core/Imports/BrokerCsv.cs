@@ -35,6 +35,7 @@ public static partial class BrokerCsv
         SelfWealthUsdFormat, // COU: BrokerCsv.SelfWealth.cs
         StGeorgeFormat, // COU: BrokerCsv.StGeorge.cs
         WestpacFormat, // COU: BrokerCsv.Westpac.cs
+        WestpacIntlFormat, // COU: BrokerCsv.WestpacIntl.cs
         new("ibkr", "Interactive Brokers", "Activity statement (or a Flex query of trades) as CSV."),
         new("headers", "Another broker (CSV with a header row)", "Columns named like Date, Buy/Sell (or Type), Code (or Symbol), Quantity (or Units), Price, Brokerage."),
     ];
@@ -57,6 +58,7 @@ public static partial class BrokerCsv
             if (LooksLikeStGeorge(cols)) return StGeorge; // COU
             if (LooksLikeSelfWealthCash(cols)) return SelfWealthCashAccount(text); // COU
             if (LooksLikeWestpac(cols)) return Westpac; // COU
+            if (LooksLikeWestpacIntl(cols)) return WestpacIntl; // COU
             if (cols.Contains("details") && cols.Any(c => c.StartsWith("debit")))
                 return "commsec";
             if (FindColumns(cols) is { } map && map.Has(Role.Code) && map.Has(Role.Quantity))
@@ -83,6 +85,7 @@ public static partial class BrokerCsv
             SelfWealthUsd => ParseSelfWealthCash(text, today, usd: true, defaultCurrency), // COU
             StGeorge => ParseStGeorge(text, today, defaultCurrency), // COU
             Westpac => ParseWestpac(text, today, defaultCurrency), // COU
+            WestpacIntl => ParseWestpacIntl(text, today, defaultCurrency), // COU
             "ibkr" => ParseInteractiveBrokers(text, today, defaultCurrency, defaultMarket),
             "commsec" when Detect(text) == "commsec" => ParseCommSecTransactions(text, today, defaultCurrency, defaultMarket),
             _ => ParseWithHeaders(text, today, defaultCurrency, defaultMarket, source),
