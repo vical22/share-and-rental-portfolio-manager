@@ -120,7 +120,7 @@
                 <button type="submit" asp-page-handler="Preview" class="btn btn-outline-primary">Preview</button>
                 @if (Model.Preview is not null)
                 {
-                    <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Record it</button>
+                    <button type="submit" asp-page-handler="Record" class="btn btn-primary"><i class="bi bi-check-lg"></i> Record it</button> @* COU: Record handler *@
                 }
             </div>
         </form>

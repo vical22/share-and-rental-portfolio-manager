@@ -8,7 +8,7 @@ using PortfolioManager.Web.Services;
 
 namespace PortfolioManager.Web.Pages.CorporateActions;
 
-/// <summary>Record a demerger, takeover, code change or worthless shares: Preview shows each parcel's part, then the default handler saves it.</summary>
+/// <summary>Record a demerger, takeover, code change or worthless shares: Preview shows each parcel's part, then Record saves it.</summary>
 public class AddTransferModel(CurrentPortfolio current, CgtDiscountService cgt, ParcelTransferService transfers) : PageModel
 {
     [BindProperty]
@@ -40,7 +40,7 @@ public class AddTransferModel(CurrentPortfolio current, CgtDiscountService cgt, 
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync()
+    public async Task<IActionResult> OnPostRecordAsync() // COU: named, so it is not posted back to ?handler=Preview
     {
         if (!await LoadAsync() || !await CheckAsync() || Transfer is not { } t || Preview is not { } p)
             return Page();

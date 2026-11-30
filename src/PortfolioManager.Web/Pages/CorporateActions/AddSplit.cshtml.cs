@@ -8,7 +8,7 @@ using PortfolioManager.Web.Services;
 
 namespace PortfolioManager.Web.Pages.CorporateActions;
 
-/// <summary>Record a split or consolidation: Preview shows the holding before and after, then the default handler saves it.</summary>
+/// <summary>Record a split or consolidation: Preview shows the holding before and after, then Record saves it.</summary>
 public class AddSplitModel(CurrentPortfolio current, CgtDiscountService cgt, CorporateActionsService actions) : PageModel
 {
     [BindProperty]
@@ -35,7 +35,7 @@ public class AddSplitModel(CurrentPortfolio current, CgtDiscountService cgt, Cor
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync()
+    public async Task<IActionResult> OnPostRecordAsync() // COU: named, so it is not posted back to ?handler=Preview
     {
         if (!await LoadAsync())
             return Page();

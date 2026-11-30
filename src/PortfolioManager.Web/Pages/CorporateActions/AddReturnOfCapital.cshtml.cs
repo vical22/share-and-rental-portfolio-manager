@@ -8,7 +8,7 @@ using PortfolioManager.Web.Services;
 
 namespace PortfolioManager.Web.Pages.CorporateActions;
 
-/// <summary>Record a return of capital: Preview shows each parcel's cost base reduction and any G1 gain, then the default handler saves it.</summary>
+/// <summary>Record a return of capital: Preview shows each parcel's cost base reduction and any G1 gain, then Record saves it.</summary>
 public class AddReturnOfCapitalModel(CurrentPortfolio current, CgtDiscountService cgt, CorporateActionsService actions) : PageModel
 {
     [BindProperty]
@@ -35,7 +35,7 @@ public class AddReturnOfCapitalModel(CurrentPortfolio current, CgtDiscountServic
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync()
+    public async Task<IActionResult> OnPostRecordAsync() // COU: named, so it is not posted back to ?handler=Preview
     {
         if (!await LoadAsync())
             return Page();
