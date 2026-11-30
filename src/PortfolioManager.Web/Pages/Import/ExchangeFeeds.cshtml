@@ -44,6 +44,11 @@
         become swaps, and staking, interest and airdrops become rewards. Deposits, withdrawals and transfers between your own wallets are left out.
         A transaction imported once is never imported again, so fetching an overlapping period is safe.
     </p>
+    <div class="alert alert-info small">
+        <strong>Binance isn't here.</strong> Its API no longer gives full transaction history (older spot trades, deposits and rewards
+        are missing), so an API import leaves coins with no cost base. Ask the client for Binance's own Transaction History export
+        (CSV, every year since the account was opened, all wallets). A Binance CSV import is to come; until then, enter its transactions by hand.
+    </div>
     <p class="small text-muted">
         Keys are encrypted before they're stored and are never shown again. Use read-only keys only: a key that can trade or withdraw
         could lose the coins if the server were ever broken into.

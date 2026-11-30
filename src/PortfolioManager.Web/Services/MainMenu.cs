@@ -145,7 +145,7 @@ public static class MainMenu
                 new("Import", [
                     new("Share trades (CSV)", "/Import/Trades"),
                     new("Crypto exchange files (CSV)", "/Import/Crypto"),
-                    new("Crypto exchange feeds (API)", "/Import/ExchangeFeeds") { Keywords = "binance coinbase coinspot swyftx" }, // COU
+                    new("Crypto exchange feeds (API)", "/Import/ExchangeFeeds") { Keywords = "coinbase coinspot swyftx wallet" }, // COU
                     new("Navexa sync (API)", "/Import/NavexaSync"),
                     new("Navexa files (CSV)", "/Import/Navexa"),
                     new("Bank statement", "/Accounting/BankImport"),

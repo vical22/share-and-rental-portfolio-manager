@@ -114,20 +114,6 @@ public class ExchangeFeedsTests
         Assert.Equal((true, "BTC", 0.5m, 0.0002m, "withdraw-1", "bc1qcoldwallet", "tx99"), (t.Out, t.Coin, t.Quantity, t.Fee, t.Reference, t.Address!, t.TxId!));
     }
 
-    [Fact]
-    public void Binance_fee_in_the_coin_bought_reduces_the_units_and_bnb_fees_are_sales()
-    {
-        var rows = new Dictionary<string, FeedRow>();
-        BinanceFeed.AddTrade(J("""{"id":1,"price":"100000","qty":"0.01","quoteQty":"1000","commission":"0.00001","commissionAsset":"BTC","time":1717200000000,"isBuyer":true}"""), "BTCAUD", "BTC", "AUD", rows);
-        BinanceFeed.AddTrade(J("""{"id":2,"price":"60000","qty":"0.01","quoteQty":"600","commission":"0.0005","commissionAsset":"BNB","time":1717200000000,"isBuyer":true}"""), "BTCUSDT", "BTC", "USDT", rows);
-        var buy = rows["BTCAUD-1"];
-        Assert.Equal((0.00999m, 1m), (buy.Quantity, buy.Fee));   // 0.00999 BTC for the full A$1,000 (fee A$1 of BTC)
-        var swap = rows["BTCUSDT-2"];
-        Assert.Equal((600m, 0.01m), (swap.Quantity, swap.ToQuantity!.Value));
-        var bnb = rows["BTCUSDT-2:fee"];
-        Assert.True(bnb.IsFee);
-        Assert.Equal((FeedKind.Sell, "BNB", 0.0005m), (bnb.Kind, bnb.Coin, bnb.Quantity));
-    }
 
     [Fact]
     public void Coinbase_send_is_a_transfer_with_its_network_fee()
@@ -215,12 +201,6 @@ public class ExchangeFeedsTests
         if (problem is null) Assert.Null(result); else Assert.Contains(problem, result);
     }
 
-    [Theory]
-    [InlineData("Token swap distribution for SOLO", true)]
-    [InlineData("MATIC to POL migration", true)]
-    [InlineData("ETH 2.0 Staking", false)]
-    [InlineData("Launchpool airdrop", false)]
-    public void Binance_token_swaps_are_not_rewards(string info, bool swap) => Assert.Equal(swap, BinanceFeed.IsTokenSwap(info));
 
     [Fact]
     public void Carried_rewards_stop_at_30_June()
@@ -321,15 +301,4 @@ public class ExchangeFeedsTests
         Assert.True(ec.VerifyData(Encoding.ASCII.GetBytes(jwt[0] + "." + jwt[1]), B(jwt[2]), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
     }
 
-    [Fact]
-    public void Binance_usdt_trade_is_a_swap_and_aud_convert_a_buy()
-    {
-        var rows = new Dictionary<string, FeedRow>();
-        BinanceFeed.AddTrade(J("""{"symbol":"BTCUSDT","id":5,"price":"60000","qty":"0.01","quoteQty":"600","commission":"0.0001","commissionAsset":"BNB","time":1717200000000,"isBuyer":true}"""), "BTCUSDT", "BTC", "USDT", rows);
-        BinanceFeed.AddConvert(J("""{"orderId":"9","orderStatus":"SUCCESS","fromAsset":"AUD","fromAmount":"300","toAsset":"ETH","toAmount":"0.06","createTime":1717200000000}"""), rows);
-        var swap = rows["BTCUSDT-5"];
-        Assert.Equal((FeedKind.Swap, "USDT", 600m, "BTC", 0.01m), (swap.Kind, swap.Coin, swap.Quantity, swap.ToCoin!, swap.ToQuantity!.Value));
-        var buy = rows["convert-9"];
-        Assert.Equal((FeedKind.Buy, "ETH", 5000m), (buy.Kind, buy.Coin, buy.Price!.Value));
-    }
 }
