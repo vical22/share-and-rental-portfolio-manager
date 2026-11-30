@@ -13,7 +13,7 @@ public static partial class BrokerCsv
         "The trade confirmations export as CSV (Confirmation.csv: Account Number, Account Name, AsxCode, Confirmation Number, Order Type, " +
         "As at Date, Trade Date, ..., Consideration). ASX and US trades come in from the one file. Brokerage is brokerage plus GST and any other charges. " +
         "US trades (codes like AMC:US) come in in USD at the file's own exchange rate, on the US trade date (As at Date), with the brokerage turned into USD. " +
-        "Reversed confirmations are left out.");
+        "Reversed confirmations are left out. CMC Markets' own Confirmation - Historic.csv is the same export and reads here too.");
 
     /// <summary>True when the header row is St.George's confirmations export: AsxCode, Confirmation Number, ..., Consideration.</summary>
     internal static bool LooksLikeStGeorge(IReadOnlyList<string> cleaned) =>
@@ -48,6 +48,27 @@ public static partial class BrokerCsv
         var rows = all.Skip(start).Select(l => (l.Number, l.Text, Fields: CsvImport.Split(l.Text))).Where(r => r.Fields.Any(f => f.Trim().Length > 0)).ToList();
         static string At(IReadOnlyList<string> f, int i) => i >= 0 && i < f.Count ? f[i].Trim() : "";
         static bool IsReference(string s) => s.Length > 0 && s != "0";
+        // The cost columns less the discount, read `by` columns to the left of their headers; null if one can't be read
+        decimal? Costs(IReadOnlyList<string> f, int by)
+        {
+            decimal sum = 0;
+            foreach (var i in costCols)
+            {
+                var s = At(f, i - by);
+                if (s.Length == 0) continue;
+                if (TryAmount(s, out var v)) sum += v; else return null;
+            }
+            if (At(f, discount - by) is { Length: > 0 } d)
+            {
+                if (TryAmount(d, out var v)) sum -= v; else return null;
+            }
+            return sum;
+        }
+        static bool AddsUp(decimal units, decimal unitPrice, decimal costs, decimal total, string type)
+        {
+            var expected = Math.Round(units * unitPrice, 2, MidpointRounding.AwayFromZero) + (type == "Buy" ? costs : -costs);
+            return Math.Abs(expected - total) <= Math.Max(1m, total * 0.001m);
+        }
 
         // A reversal names the confirmation it cancels; both are left out
         var reversedBy = new Dictionary<string, string>();
@@ -83,6 +104,30 @@ public static partial class BrokerCsv
                 market = "NASDAQ";
             else if (market != "ASX")
                 market = NormaliseMarket(market);
+
+            // CMC Markets' "historic" confirmations (older trades, the same export under CMC's own name) leave out the Exch Rate and
+            // Price values, so everything after Avg Price sits two columns to the left: Exch Rate holds the units, Price the
+            // brokerage, Quantity the GST. Those lines have no exchange rate, and a US line's Consideration is in USD.
+            var lineType = TradeType(At(f, side));
+            if (lineType is not null && TryAmount(At(f, net), out var lineNet)
+                && !(TryAmount(At(f, qty), out var q0) && q0 > 0 && TryAmount(At(f, price), out var p0) && Costs(f, 0) is { } c0 && AddsUp(q0, p0, c0, lineNet, lineType))
+                && TryAmount(At(f, avg), out var shiftedPrice) && TryAmount(At(f, rateCol), out var shiftedUnits) && shiftedUnits > 0
+                && Costs(f, 2) is { } shiftedFees && AddsUp(shiftedUnits, shiftedPrice, shiftedFees, lineNet, lineType))
+            {
+                var shifted = new RawTrade(
+                    Date: us && At(f, asAt).Length > 0 ? At(f, asAt) : At(f, tradeDate), Type: lineType, Code: ticker, Market: market, Name: "",
+                    Quantity: shiftedUnits, QuantityText: At(f, rateCol), Price: shiftedPrice, Fees: shiftedFees, Gross: null, Net: null,
+                    Currency: us ? "USD" : "AUD", Rate: "", Reference: confirmation.Length > 0 ? $"confirmation {confirmation}" : "");
+                var builtShifted = Build(number, line, shifted, today, defaultCurrency, market, "St.George");
+                var notes = builtShifted.Warnings.ToList();
+                if (us && builtShifted.Value is not null)
+                {
+                    notes.Add($"This older confirmation has no exchange rate, so the price and brokerage ({shiftedFees:N2}) are taken as USD at the RBA rate. Check them against the contract note.");
+                    notes.Add($"St.George's file only says US, {UsExchangeGuess}. If it trades on NYSE (or NYSE Arca), change the exchange on the trade after importing.");
+                }
+                lines.Add(builtShifted with { Warnings = notes });
+                continue;
+            }
 
             var avgText = At(f, avg);
             var currency = avgText.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [_, var cur] && cur.Length == 3 ? cur.ToUpperInvariant() : "AUD";

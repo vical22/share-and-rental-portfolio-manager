@@ -74,6 +74,38 @@ public class StGeorgeCsvTests
         Assert.DoesNotContain(p.ValidRows, r => r.Comment.Contains("9003") || r.Comment.Contains("9005"));
     }
 
+    // CMC's "Confirmation - Historic.csv": older lines have no Exch Rate / Price values, so units, brokerage and GST sit two columns left
+    private const string Historic = Header + """
+
+        222222,MR TEST CLIENT,GOLD,9101,Buy,,30/06/2026,2/07/2026,53.09,1,53.09,18,0,0,0,0,0,0,0,955.62,0
+        222222,MR TEST CLIENT,ABC,9102,Buy,,5/01/2022,7/01/2022,3.5,100,18.14,1.81,0,0,0,0,0,0,0,369.95,0
+        222222,MR TEST CLIENT,DEF,9103,Sell,,31/03/2021,6/04/2021,9.27,17,18.14,1.81,0,0,0,0,0,0,0,137.64,0
+        222222,MR TEST CLIENT,GHI:US,9104,Buy,14/12/2021,15/12/2021,16/12/2021,23.1223,22,59,0,0,0,0,0,0,0,0,567.69,0
+
+        """;
+
+    [Fact]
+    public void Reads_cmc_historic_lines_with_the_shifted_columns()
+    {
+        Assert.Equal(BrokerCsv.StGeorge, BrokerCsv.Detect(Historic));
+        var p = BrokerCsv.ParseStGeorge(Historic, Today);
+        Assert.Equal(4, p.ValidCount);
+        Assert.All(p.Lines, l => Assert.DoesNotContain(l.Warnings, w => w.Contains("Check this trade")));
+        var rows = p.ValidRows.ToList();
+
+        Assert.Equal((18m, 53.09m, 0m), (rows[0].Quantity, rows[0].Price, rows[0].Brokerage)); // the current layout, unchanged
+
+        Assert.Equal(("ABC", "Buy", 100m, 3.5m, 19.95m, "AUD"), (rows[1].StockCode, rows[1].Type, rows[1].Quantity, rows[1].Price, rows[1].Brokerage, rows[1].Currency));
+        Assert.Equal(new DateTime(2022, 1, 5), rows[1].Date);
+        Assert.Equal(("DEF", "Sell", 17m, 9.27m, 19.95m), (rows[2].StockCode, rows[2].Type, rows[2].Quantity, rows[2].Price, rows[2].Brokerage));
+
+        var us = rows[3];
+        Assert.Equal(("NASDAQ", "GHI", "USD", 22m, 23.1223m, 59m), (us.StockExchangeCode, us.StockCode, us.Currency, us.Quantity, us.Price, us.Brokerage));
+        Assert.Equal(new DateTime(2021, 12, 14), us.Date); // As at Date, the US trade date
+        Assert.Contains(p.Lines[3].Warnings, w => w.Contains(BrokerCsv.UsExchangeGuess));
+        Assert.Contains(p.Lines[3].Warnings, w => w.Contains("no exchange rate"));
+    }
+
     [Fact]
     public void Says_when_the_file_is_something_else() =>
         Assert.NotNull(BrokerCsv.ParseStGeorge("Date,Code,Quantity\n2024-01-01,ABC,1", Today).FileError);
