@@ -9,6 +9,9 @@ public static partial class BrokerCsv
     public const string SelfWealthAud = "selfwealth-aud";
     public const string SelfWealthUsd = "selfwealth-usd";
 
+    /// <summary>In the warning on a US trade whose exchange the file doesn't give (SelfWealth USD, Moomoo); UsListingLookup looks those up.</summary>
+    public const string UsExchangeGuess = "so this is on NASDAQ";
+
     // Properties, not fields: Formats (in BrokerCsv.cs) reads them, and field order across partial files isn't fixed
     internal static BrokerFormat SelfWealthAudFormat => new(SelfWealthAud, "SelfWealth cash report, AUD (ASX)",
         "Reports > Cash report for the AUD account, all dates, download as CSV (CashReport_<name>_<from>_<to>.csv: TransactionDate, Comment, Credit, Debit, Balance). " +

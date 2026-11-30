@@ -105,6 +105,7 @@ public class TradesModel(CurrentPortfolio current, ImportService imports, FxRate
         var preview = BrokerCsv.Parse(Format, text, DateTime.Today, currency, DefaultMarket);
         if (preview.FileError is null)
         {
+            preview = await CouUsExchanges.FillAsync(HttpContext.RequestServices, preview); // COU: US exchange from the listings
             preview = await FillExchangeRatesAsync(preview, currency);
             preview = ShareTradeCsv.FlagDuplicates(preview, await imports.GetExistingTradeKeysAsync(Portfolio!.PortfolioId));
         }

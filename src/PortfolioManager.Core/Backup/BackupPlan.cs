@@ -310,6 +310,7 @@ public static class BackupPlan
         ["tblAnnouncedDividends"] = "site-wide feed",
         ["tblAnnouncedSplits"] = "site-wide feed",
         ["tblMarketIndexHistory"] = "site-wide prices",
+        ["tblCouUsListing"] = "site-wide US listings, reloaded weekly", // COU
         ["tblShareGroups"] = "site-wide index lists",
         ["tblProfitSummary"] = "old working table",
     };
