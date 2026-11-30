@@ -107,6 +107,14 @@ public class StGeorgeCsvTests
     }
 
     [Fact]
+    public void Picking_cmc_invest_reads_the_confirmations_export()
+    {
+        var p = BrokerCsv.Parse("cmc", Historic, Today);
+        Assert.Null(p.FileError);
+        Assert.Equal(4, p.ValidCount);
+    }
+
+    [Fact]
     public void Says_when_the_file_is_something_else() =>
         Assert.NotNull(BrokerCsv.ParseStGeorge("Date,Code,Quantity\n2024-01-01,ABC,1", Today).FileError);
 }

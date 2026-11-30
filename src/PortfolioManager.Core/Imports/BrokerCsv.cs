@@ -87,6 +87,7 @@ public static partial class BrokerCsv
             Westpac => ParseWestpac(text, today, defaultCurrency), // COU
             WestpacIntl => ParseWestpacIntl(text, today, defaultCurrency), // COU
             "ibkr" => ParseInteractiveBrokers(text, today, defaultCurrency, defaultMarket),
+            "cmc" when Detect(text) == StGeorge => ParseStGeorge(text, today, defaultCurrency), // COU: CMC Confirmation - Historic.csv
             "commsec" when Detect(text) == "commsec" => ParseCommSecTransactions(text, today, defaultCurrency, defaultMarket),
             _ => ParseWithHeaders(text, today, defaultCurrency, defaultMarket, source),
         };
