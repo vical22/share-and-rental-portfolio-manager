@@ -42,6 +42,7 @@ public static class CouExchangeFeeds
         services.AddHttpClient<CoinSpotFeed>(Configure);
         services.AddHttpClient<SwyftxFeed>(Configure);
         services.AddHttpClient<CoinbaseFeed>(Configure);
+        services.AddHttpClient<BtcMarketsFeed>(Configure);
         // Binance's public hourly prices value coin swaps and rewards for every feed. Binance itself is no longer a feed:
         // its API stopped giving full transaction history, so Binance comes in by CSV instead.
         services.AddHttpClient<BinanceUsdPrices>(Configure);
@@ -49,6 +50,7 @@ public static class CouExchangeFeeds
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<CoinSpotFeed>());
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<SwyftxFeed>());
         services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<CoinbaseFeed>());
+        services.AddTransient<IExchangeFeed>(sp => sp.GetRequiredService<BtcMarketsFeed>());
         services.AddSingleton<IExchangeKeyProtector, ExchangeKeyProtector>();
         services.AddScoped<ExchangeFeedStore>();
         services.AddScoped<CryptoTransferStore>();
