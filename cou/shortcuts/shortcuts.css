@@ -1,0 +1,29 @@
+
+/* ==== COU shortcut strip (cou/shortcuts/shortcuts.css) ====
+   One row of everyday links under the top menu (Pages/Shared/_CouShortcuts.cshtml). The menu bar's own gap below
+   moves to under the strip, so the two sit together. On a narrow screen the row scrolls sideways. */
+body.pm-signed-in .navbar.pm-topbar { margin-bottom: 0 !important; }
+.cou-shortcuts {
+  background: var(--bs-body-bg);
+  border-bottom: 1px solid var(--bs-border-color);
+  margin-bottom: 1.5rem;
+  font-size: .875rem;
+}
+.cou-shortcuts-row {
+  display: flex; align-items: center; gap: .15rem;
+  padding: .3rem .75rem;
+  overflow-x: auto; white-space: nowrap; scrollbar-width: thin;
+}
+.cou-shortcuts-group {
+  margin: 0 .2rem 0 1rem;
+  font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--bs-secondary-color);
+}
+.cou-shortcuts-group:first-child { margin-left: 0; }
+.cou-shortcuts a {
+  padding: .2rem .6rem; border-radius: 1rem;
+  color: var(--bs-body-color); text-decoration: none;
+}
+.cou-shortcuts a:hover { background: var(--bs-secondary-bg); }
+.cou-shortcuts a.active, .cou-shortcuts a.active:hover { background: var(--cou-blue); color: #fff; }
+/* ==== end COU shortcut strip ==== */

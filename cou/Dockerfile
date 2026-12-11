@@ -8,6 +8,7 @@ COPY PortfolioManager.slnx ./
 COPY src/ src/
 COPY cou/branding/ /cou-branding/
 COPY cou/dropzone/ /cou-dropzone/
+COPY cou/shortcuts/ /cou-shortcuts/
 RUN set -e; W=src/PortfolioManager.Web/wwwroot; \
     test -f $W/js/menu.js; \
     cat /cou-dropzone/dropzone.js >> $W/js/menu.js; \
@@ -16,7 +17,8 @@ RUN set -e; W=src/PortfolioManager.Web/wwwroot; \
     cp /cou-branding/logo-mark.svg $W/cou/logo-mark.svg; \
     cp /cou-branding/favicon.ico $W/favicon.ico; \
     cp /cou-branding/icons/icon-192.png /cou-branding/icons/icon-512.png /cou-branding/icons/apple-touch-icon.png $W/icons/; \
-    cat /cou-branding/brand.css >> $W/css/site.css
+    cat /cou-branding/brand.css >> $W/css/site.css; \
+    cat /cou-shortcuts/shortcuts.css >> $W/css/site.css
 RUN dotnet publish src/PortfolioManager.Web -c Release -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

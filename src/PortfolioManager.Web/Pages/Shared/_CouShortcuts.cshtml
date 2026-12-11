@@ -1,0 +1,25 @@
+@*
+    COU: one row of links under the top menu to the pages used every day (Services/CouShortcuts.cs holds the list).
+    Shown on every page once signed in; the link for the page being looked at is highlighted. Styled by
+    cou/shortcuts/shortcuts.css.
+*@
+@if (User.Identity?.IsAuthenticated == true)
+{
+    var path = ViewContext.ActionDescriptor is Microsoft.AspNetCore.Mvc.RazorPages.CompiledPageActionDescriptor here
+        ? here.ViewEnginePath : "";
+    bool IsHere(string page) => string.Equals(path, page, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(path, page + "/Index", StringComparison.OrdinalIgnoreCase);
+    <nav class="cou-shortcuts d-print-none" aria-label="Quick links">
+        <div class="cou-shortcuts-row">
+            @foreach (var group in CouShortcuts.All.GroupBy(s => s.Group))
+            {
+                <span class="cou-shortcuts-group">@group.Key</span>
+                @foreach (var s in group)
+                {
+                    <a href="@Url.Page(s.Page)" class="@(IsHere(s.Page) ? "active" : null)"
+                       aria-current="@(IsHere(s.Page) ? "page" : null)">@s.Label</a>
+                }
+            }
+        </div>
+    </nav>
+}

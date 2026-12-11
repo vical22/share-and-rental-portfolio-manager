@@ -28,6 +28,7 @@
 </head>
 <body class="bg-body-tertiary@(signedIn ? " pm-signed-in" : "")">
     <partial name="_MainMenu" />
+    <partial name="_CouShortcuts" /> @* COU *@
 
     <main class="container pb-5">
         @if (TempData["Message"] is string message)
